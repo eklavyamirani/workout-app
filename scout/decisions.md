@@ -16,3 +16,5 @@ One line per decision, appended by the session where the owner decided (see [REA
 - 2026-11-21 · workout-2026-11-21-2 · #55 · approved · Show which plates to load for the weight you're about to lift — "Approve for demo."
 - 2026-11-21 · workout-2026-11-21-2 · #55 · prototyped · Show which plates to load for the weight you're about to lift — "Approve for demo." (prototype #57; the demo was sent to the owner in the session)
 - 2026-11-21 · workout-2026-11-21-2 · #55 · prototyped · Show which plates to load for the weight you're about to lift — "Iterate: settings for the available plates configured globally." (round 2 on prototype #57)
+- 2026-11-28 · workout-2026-11-28-1 · draft · parked · Fix a mistyped set after you've finished the workout — no reason given
+- 2026-11-28 · workout-2026-11-28-2 · #74 · approved · One page per exercise: every session's sets and notes for that lift — "promising"

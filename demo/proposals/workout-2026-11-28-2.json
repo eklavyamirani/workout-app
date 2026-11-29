@@ -1,0 +1,38 @@
+{
+  "id": "workout-2026-11-28-2",
+  "app": "workout",
+  "created_at": "2026-11-28T00:00:00Z",
+  "ttl": "P30D",
+  "title": "One page per exercise: every session's sets and notes for that lift",
+  "problem": "To see how your squat has gone over the last two months you have to open past workouts one by one, and the list only goes back 30 days. There is no place to look at one exercise across sessions, outside a workout, before planning the next one.",
+  "evidence": [
+    {
+      "source_url": "https://github.com/LiamMorrow/LiftLog/issues/669",
+      "quote_or_summary": "\"I would love to be able to access the exercise history elsewhere.\" (outside an ongoing workout, also for ad hoc workouts)"
+    },
+    {
+      "source_url": "https://github.com/LiamMorrow/LiftLog/issues/393",
+      "quote_or_summary": "Request for a per-exercise volume chart (2 thumbs-up); the maintainer: \"Yeah this would be a great feature, and not too hard to slot in\""
+    },
+    {
+      "source_url": "https://github.com/eklavyamirani/workout-app/blob/b388fd0/docs/decisions/0015-workout-details-and-past-workouts.md#L39",
+      "quote_or_summary": "The app today: Past workouts covers 30 days; the record's Revisit-if names per-exercise progress over time (#34), which wants a history page reading all sessions."
+    },
+    {
+      "source_url": "https://github.com/eklavyamirani/workout-app/blob/b388fd0/README.md#L5",
+      "quote_or_summary": "The owner's goal: get insights (progressions, rest times, plateaus, deload time) from the log."
+    }
+  ],
+  "hypothesis": "If we add an exercise page (opened from an exercise in a workout or in the View dialog) that lists every session's sets, top weight and exercise notes for that exercise, newest first, with a small top-weight-over-time line, the owner would check it before a session and spot stalls without paging through workouts.",
+  "acceptance_criteria": [
+    "From an exercise in SessionView or the View dialog, open its page: all sessions (not only 30 days) with date, sets as reps x weight, warm-ups marked once PR #44's fields exist, and that session's exercise notes",
+    "A top weight per session line over time, with plain numbers on the axis; bodyweight sets (weight 0) show reps",
+    "Works for GZCLP and ad hoc Weight Training sessions of the same exercise",
+    "Playwright e2e with a fixture of several weeks of sessions (e2e/fixtures/); reads stored sessions only, no API or sync-format change"
+  ],
+  "success_signal": "Over three weeks the owner opens an exercise page at least once a week before or during a session, and uses it to decide when a lift has stalled.",
+  "effort_estimate": "M",
+  "strongest_reason_not_to_build": "PR #44 is still open and its planned insights (stalls, rest, deload) may cover the same need better on top of its new data; with a few weeks of logs, prefill plus Past workouts may already be enough, and insights rank below fewer taps for the owner.",
+  "status": "approved",
+  "decision_reason": "promising"
+}

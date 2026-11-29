@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ArrowLeft, Play, Pause, Check, Plus, Minus, BookOpen, Pencil, Video, X, Trash2, SkipForward, Undo2, ListPlus } from 'lucide-react';
+import { ArrowLeft, History, Play, Pause, Check, Plus, Minus, BookOpen, Pencil, Video, X, Trash2, SkipForward, Undo2, ListPlus } from 'lucide-react';
 import type { Program, Activity, Session, ActivityLog, SetLog, RoutineEntry, BalletSection, TrackingType } from '../types';
 import { GZCLP_CONFIGS } from '../types';
 import { BalletGlossary } from './BalletGlossary';
 import { RoutineBuilder } from './RoutineBuilder';
 import { ExerciseReferencePopover } from './ExerciseReferencePopover';
+import { ExerciseHistory } from './ExerciseHistory';
 import { getBaseExerciseId } from '../utils/exerciseId';
 import { sanitizeWeightInput, parseWeight, formatWeight, formatSetWeight } from '../utils/weight';
 import { logger } from '../utils/logger';
@@ -22,6 +23,8 @@ interface SessionViewProps {
   previousSets?: Record<string, SetLog[]>;
   // Each activity's notes from the last session that had any (#67)
   previousNotes?: Record<string, { date: string; notes: string }>;
+  // Every stored session, for an exercise's history (prototype #74)
+  allSessions?: Session[];
   onUpdateSession: (session: Session) => void;
   onComplete: (session: Session) => void;
   onUpdateActivities?: (activities: Activity[]) => void;
@@ -122,6 +125,7 @@ export function SessionView({
   lastNextNote,
   previousSets,
   previousNotes,
+  allSessions,
   onUpdateSession,
   onComplete,
   onUpdateActivities,
@@ -134,6 +138,7 @@ export function SessionView({
   const [isTimerRunning, setIsTimerRunning] = useState(false);
   const [notes, setNotes] = useState(session.notes || '');
   const [practiceNext, setPracticeNext] = useState(session.practiceNext || '');
+  const [historyFor, setHistoryFor] = useState<{ id: string; name: string } | null>(null);
   const [showGlossary, setShowGlossary] = useState(false);
   const [dismissedCarryForward, setDismissedCarryForward] = useState(false);
 
@@ -639,9 +644,21 @@ export function SessionView({
           <div className="bg-white rounded-lg border border-gray-200 p-4 sm:p-6">
             {/* Routine header with edit button */}
             <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-1 min-w-0">
               <h2 className="text-xl font-semibold text-gray-900">
                 {currentActivity.name}
               </h2>
+              {allSessions && currentActivity.trackingType === 'sets-reps-weight' && (
+                <button
+                  onClick={() => setHistoryFor({ id: currentActivity.id, name: currentActivity.name })}
+                  className="flex items-center gap-1 px-2 py-1.5 text-sm text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                  aria-label={`${currentActivity.name} history`}
+                >
+                  <History className="w-4 h-4" />
+                  <span>History</span>
+                </button>
+              )}
+              </div>
               <div className="flex items-center gap-1">
               {canRemoveCurrent && (
                 <button
@@ -1125,6 +1142,14 @@ export function SessionView({
           exerciseId={referenceTarget.id}
           exerciseName={referenceTarget.name}
           onClose={() => setReferenceTarget(null)}
+        />
+      )}
+      {historyFor && allSessions && (
+        <ExerciseHistory
+          name={historyFor.name}
+          activityId={historyFor.id}
+          sessions={allSessions}
+          onClose={() => setHistoryFor(null)}
         />
       )}
     </div>

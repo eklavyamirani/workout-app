@@ -317,6 +317,7 @@ export default function App() {
         lastNextNote={currentSession.lastNextNote}
         previousSets={currentSession.previousSets}
         previousNotes={currentSession.previousNotes}
+        allSessions={Object.values(sessions)}
         onAddActivity={handleAddActivity}
         onRemoveActivity={(activityId) => setCurrentSession(prev => (prev
           ? { ...prev, activities: prev.activities.filter(x => x.id !== activityId) }

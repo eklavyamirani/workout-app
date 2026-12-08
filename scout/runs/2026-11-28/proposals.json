@@ -1,0 +1,83 @@
+{
+  "run": "2026-11-28",
+  "app": "workout",
+  "focus": null,
+  "brief": "scout/brief.md on main at b388fd0 (owner-confirmed 2026-11-22)",
+  "decisions_read": "scout/decisions.md on main at b388fd0; no open \"Scout: record decisions\" pull request",
+  "proposals": [
+    {
+      "id": "workout-2026-11-28-1",
+      "app": "workout",
+      "created_at": "2026-11-28",
+      "ttl": 30,
+      "rank": 1,
+      "title": "Fix a mistyped set after you've finished the workout",
+      "problem": "Once you press Finish (or End), the workout can only be viewed. If you typed 375 instead of 37.5 kg, or logged a set under the wrong exercise, that wrong number stays in your history, and next session's weight and reps prefill from it.",
+      "evidence": [
+        {
+          "source_url": "https://github.com/wger-project/wger/issues/2031",
+          "quote_or_summary": "\"unfortunately I am not able to delete nor edit a training log entry.\" (after entering 375 kg instead of 37.5 kg; a second user reports the same in December 2025)"
+        },
+        {
+          "source_url": "https://github.com/astashov/liftosaur/issues/317",
+          "quote_or_summary": "A user asks to edit a past workout's day and duration; the maintainer points to the existing edit: \"it'll give you the option to edit the time/day.\""
+        },
+        {
+          "source_url": "https://github.com/eklavyamirani/workout-app/blob/b388fd0/src/components/RollingCalendar.tsx#L287",
+          "quote_or_summary": "The app today: Start or Continue shows only for a workout that is not completed or ended; a finished one has just View (record 0015)."
+        },
+        {
+          "source_url": "https://github.com/eklavyamirani/workout-app/blob/b388fd0/docs/decisions/0016-prefill-from-exercise-history.md#L11",
+          "quote_or_summary": "The app today: weight and reps prefill from the exercise's last set in the most recent earlier session, so a typo carries into the next workout."
+        }
+      ],
+      "hypothesis": "If we add an Edit button to a finished workout's View dialog that lets you change or delete a logged set (weight, reps) and its notes, the owner would fix typos when they spot them, and the next session's prefill and any later insights would start from the right numbers.",
+      "acceptance_criteria": [
+        "The View dialog of a completed or ended workout has Edit; it changes weight and reps of a logged set and deletes a set (with the same inline undo as record 0012)",
+        "Status, date, duration and session effort stay as they were unless edited explicitly; the edit is saved and synced like any other session change",
+        "After editing last session's set, the next session's prefill uses the corrected value",
+        "Playwright e2e (anonymous mode): finish a workout, fix a set from Past workouts, reload, the fix is kept and the next session prefills it; no API or sync-format change (existing optional fields only)"
+      ],
+      "success_signal": "Within a few weeks the owner corrects at least one finished workout instead of living with a wrong number, and no wrong weight shows up in the next session's prefill.",
+      "effort_estimate": "S",
+      "strongest_reason_not_to_build": "The owner hasn't hit this or asked for it, and in-workout delete with undo (record 0012) already catches most typos before Finish; the outside evidence is two tracker issues, one of them a bug in another app."
+    },
+    {
+      "id": "workout-2026-11-28-2",
+      "app": "workout",
+      "created_at": "2026-11-28",
+      "ttl": 30,
+      "rank": 2,
+      "title": "One page per exercise: every session's sets and notes for that lift",
+      "problem": "To see how your squat has gone over the last two months you have to open past workouts one by one, and the list only goes back 30 days. There is no place to look at one exercise across sessions, outside a workout, before planning the next one.",
+      "evidence": [
+        {
+          "source_url": "https://github.com/LiamMorrow/LiftLog/issues/669",
+          "quote_or_summary": "\"I would love to be able to access the exercise history elsewhere.\" (outside an ongoing workout, also for ad hoc workouts)"
+        },
+        {
+          "source_url": "https://github.com/LiamMorrow/LiftLog/issues/393",
+          "quote_or_summary": "Request for a per-exercise volume chart (2 thumbs-up); the maintainer: \"Yeah this would be a great feature, and not too hard to slot in\""
+        },
+        {
+          "source_url": "https://github.com/eklavyamirani/workout-app/blob/b388fd0/docs/decisions/0015-workout-details-and-past-workouts.md#L39",
+          "quote_or_summary": "The app today: Past workouts covers 30 days; the record's Revisit-if names per-exercise progress over time (#34), which wants a history page reading all sessions."
+        },
+        {
+          "source_url": "https://github.com/eklavyamirani/workout-app/blob/b388fd0/README.md#L5",
+          "quote_or_summary": "The owner's goal: get insights (progressions, rest times, plateaus, deload time) from the log."
+        }
+      ],
+      "hypothesis": "If we add an exercise page (opened from an exercise in a workout or in the View dialog) that lists every session's sets, top weight and exercise notes for that exercise, newest first, with a small top-weight-over-time line, the owner would check it before a session and spot stalls without paging through workouts.",
+      "acceptance_criteria": [
+        "From an exercise in SessionView or the View dialog, open its page: all sessions (not only 30 days) with date, sets as reps x weight, warm-ups marked once PR #44's fields exist, and that session's exercise notes",
+        "A top weight per session line over time, with plain numbers on the axis; bodyweight sets (weight 0) show reps",
+        "Works for GZCLP and ad hoc Weight Training sessions of the same exercise",
+        "Playwright e2e with a fixture of several weeks of sessions (e2e/fixtures/); reads stored sessions only, no API or sync-format change"
+      ],
+      "success_signal": "Over three weeks the owner opens an exercise page at least once a week before or during a session, and uses it to decide when a lift has stalled.",
+      "effort_estimate": "M",
+      "strongest_reason_not_to_build": "PR #44 is still open and its planned insights (stalls, rest, deload) may cover the same need better on top of its new data; with a few weeks of logs, prefill plus Past workouts may already be enough, and insights rank below fewer taps for the owner."
+    }
+  ]
+}

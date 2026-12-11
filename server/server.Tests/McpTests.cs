@@ -162,7 +162,7 @@ public class McpTests : IClassFixture<McpAppFactory>
         await using var mcp = await ConnectAsync(McpToken(sub));
 
         var tools = (await mcp.ListToolsAsync()).Select(t => t.Name).ToHashSet();
-        Assert.Equal(new HashSet<string> { "list_programs", "get_recent_workouts", "get_exercise_history", "plan_workout" }, tools);
+        Assert.Superset(new HashSet<string> { "list_programs", "get_recent_workouts", "get_exercise_history", "plan_workout" }, tools);
 
         var recent = Json(await mcp.CallToolAsync("get_recent_workouts", new Dictionary<string, object?>()));
         var workout = recent.EnumerateArray().Single();

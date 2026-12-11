@@ -183,7 +183,9 @@ The E2E test suite covers:
 
 The API serves an MCP server at `https://workout.app.ekkylab.uk/api/mcp` (record 0027). Tools:
 `list_programs`, `get_recent_workouts`, `get_exercise_history`, `plan_workout` (adds a one-off
-workout to the calendar for you to start). Weights are in lbs.
+workout to the calendar for you to start), `update_planned_workout` / `delete_planned_workout`
+(a planned workout not started yet; record 0028), `end_workout` (ends a workout left in progress,
+or corrects the start/end time of one closed late). Weights are in lbs.
 
 Add it in Claude: Settings → Connectors → Add custom connector, URL
 `https://workout.app.ekkylab.uk/api/mcp`, no client id or secret. Claude Code:

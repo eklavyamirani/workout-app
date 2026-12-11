@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using ModelContextProtocol;
 using ModelContextProtocol.Server;
 
 namespace server.Mcp;
@@ -13,7 +14,7 @@ namespace server.Mcp;
 /// shows them; weight 0 is a bodyweight set (record 0011). Dates are the app's local dates.
 /// </summary>
 [McpServerToolType]
-public sealed class WorkoutTools
+public sealed partial class WorkoutTools
 {
     private readonly WorkoutStore _store;
     private readonly IHttpContextAccessor _http;
@@ -38,7 +39,7 @@ public sealed class WorkoutTools
         bool? Completed, bool? Skipped, string? Notes);
     public sealed record WorkoutInfo(string Date, string ProgramId, string Program, string Status,
         string? StartTime, string? EndTime, double? DurationMinutes, IReadOnlyList<ExerciseLog> Exercises,
-        string? Notes, string? NoteForNextWorkout);
+        string? Notes, string? NoteForNextWorkout, string? LastActivityAt);
     public sealed record ExerciseHistory(string Exercise, IReadOnlyList<ExerciseHistoryEntry> Sessions,
         SetInfo? HeaviestSet);
     public sealed record ExerciseHistoryEntry(string Date, string Program, IReadOnlyList<SetInfo> Sets);
@@ -57,11 +58,11 @@ public sealed class WorkoutTools
     [McpServerTool(Name = "list_programs", ReadOnly = true, Idempotent = true, OpenWorld = false),
      Description("Lists the user's training programs with their schedule and exercises (ids, names, tiers, starting weights in lbs).")]
     public Task<IReadOnlyList<ProgramInfo>> ListPrograms(CancellationToken cancellationToken) =>
-        _store.RunAsync<IReadOnlyList<ProgramInfo>>(User, (s, _) => (OrderedPrograms(s).Select(p => ToProgram(s, p)).ToList(),
+        _store.RunAsync<IReadOnlyList<ProgramInfo>>(User, forUpdate: false, (s, _) => (OrderedPrograms(s).Select(p => ToProgram(s, p)).ToList(),
             Array.Empty<WorkoutStore.Write>()), cancellationToken);
 
     [McpServerTool(Name = "get_recent_workouts", ReadOnly = true, Idempotent = true, OpenWorld = false),
-     Description("Recent workouts, newest first: date, program, status (completed, partial = ended early, in-progress, skipped), duration, and every exercise with its logged sets (weight in lbs × reps), plus notes.")]
+     Description("Recent workouts, newest first: date, programId, program, status (completed, partial = ended early, in-progress, skipped), start/end time, duration in minutes, last activity time, and every exercise with its logged sets (weight in lbs × reps), plus notes. Use date + programId with end_workout.")]
     public Task<IReadOnlyList<WorkoutInfo>> GetRecentWorkouts(
         [Description("How many days back to look (default 30)")] int days = 30,
         [Description("At most this many workouts (default 20)")] int limit = 20,
@@ -70,7 +71,7 @@ public sealed class WorkoutTools
         CancellationToken cancellationToken = default)
     {
         var cutoff = DateTime.UtcNow.Date.AddDays(-Math.Clamp(days, 1, 3650) - 1).ToString("yyyy-MM-dd");
-        return _store.RunAsync<IReadOnlyList<WorkoutInfo>>(User, (s, _) =>
+        return _store.RunAsync<IReadOnlyList<WorkoutInfo>>(User, forUpdate: false, (s, _) =>
         {
             var result = s.Sessions
                 .Where(x => Str(x, "date") is { } d && string.CompareOrdinal(d, cutoff) >= 0)
@@ -91,7 +92,7 @@ public sealed class WorkoutTools
         [Description("Exercise name or id, e.g. \"squat\" or \"Bench Press\"")] string exercise,
         [Description("At most this many sessions per exercise (default 10)")] int limit = 10,
         CancellationToken cancellationToken = default) =>
-        _store.RunAsync<IReadOnlyList<ExerciseHistory>>(User, (s, _) =>
+        _store.RunAsync<IReadOnlyList<ExerciseHistory>>(User, forUpdate: false, (s, _) =>
         {
             var wanted = exercise.Trim();
             var all = s.Activities.SelectMany(kv => kv.Value.OfType<JsonObject>()
@@ -132,54 +133,15 @@ public sealed class WorkoutTools
         [Description("Notes for the whole workout (shown with the first exercise)")] string? notes = null,
         CancellationToken cancellationToken = default)
     {
-        name = name.Trim();
-        if (name.Length is 0 or > 100) throw new ArgumentException("name must be 1–100 characters");
-        if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
-            throw new ArgumentException("date must be YYYY-MM-DD");
-        // The server doesn't know the user's time zone: allow anything from yesterday in UTC.
-        if (day < DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1))
-            throw new ArgumentException("date is in the past");
-        if (exercises.Count is 0 or > 30) throw new ArgumentException("give 1–30 exercises");
-        foreach (var e in exercises)
-        {
-            if (string.IsNullOrWhiteSpace(e.Name) || e.Name.Length > 100) throw new ArgumentException("each exercise needs a name (≤ 100 characters)");
-            if (e.Sets is < 1 or > 20 || e.Reps is < 1 or > 200 || e.Weight is < 0 or > 2000 || e.DurationMinutes is <= 0 or > 600)
-                throw new ArgumentException($"'{e.Name}': sets 1–20, reps 1–200, weight 0–2000 lbs, minutes 1–600");
-        }
+        name = ValidName(name);
+        ValidPlanDate(date);
+        ValidExercises(exercises);
 
-        return _store.RunAsync(User, (s, versions) =>
+        return _store.RunAsync(User, forUpdate: true, (s, versions) =>
         {
             var now = DateTime.UtcNow;
             var programId = $"program_{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}_{Suffix()}";
-            var known = s.Activities.Values.SelectMany(a => a.OfType<JsonObject>())
-                .Select(a => (Name: Str(a, "name") ?? "", Id: Str(a, "id") ?? ""))
-                .Where(a => a.Name.Length > 0 && a.Id.Length > 0)
-                .GroupBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => BaseId(g.First().Id), StringComparer.OrdinalIgnoreCase);
-
-            var activities = new JsonArray();
-            var infos = new List<ExerciseInfo>();
-            for (var i = 0; i < exercises.Count; i++)
-            {
-                var e = exercises[i];
-                var exerciseName = e.Name.Trim();
-                var timed = e.DurationMinutes is not null && e.Sets is null && e.Reps is null && e.Weight is null;
-                // Same base id as the exercise elsewhere, so its references (videos) carry over.
-                var baseId = known.TryGetValue(exerciseName, out var existing) ? existing : Slug(exerciseName);
-                var plan = PlanText(e, i == 0 ? notes : null);
-                var activity = new JsonObject
-                {
-                    ["id"] = $"{baseId}_{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + i}_{Suffix()}",
-                    ["name"] = exerciseName,
-                    ["programId"] = programId,
-                    ["trackingType"] = timed ? "duration" : "sets-reps-weight",
-                };
-                if (!timed && e.Weight is not null) activity["startingWeight"] = e.Weight;
-                if (e.DurationMinutes is not null) activity["targetDuration"] = e.DurationMinutes;
-                if (plan is not null) activity["description"] = plan;
-                activities.Add(activity);
-                infos.Add(ToExercise(activity));
-            }
+            var (activities, infos) = BuildActivities(s, programId, exercises, notes, reuse: null);
 
             var program = new JsonObject
             {
@@ -252,7 +214,8 @@ public sealed class WorkoutTools
                 Sets(log), Num(log, "duration"), Bool(log, "completed"), Bool(log, "skipped"), Str(log, "notes")))
             .ToList();
         return new WorkoutInfo(Str(x, "date") ?? "", programId, ProgramName(s, programId), Str(x, "status") ?? "",
-            Str(x, "startTime"), Str(x, "endTime"), Num(x, "duration"), logs, Str(x, "notes"), Str(x, "practiceNext"));
+            Str(x, "startTime"), Str(x, "endTime"), Num(x, "duration"), logs, Str(x, "notes"), Str(x, "practiceNext"),
+            LastActivity(x));
     }
 
     private static string ProgramName(WorkoutStore.Snapshot s, string? programId) =>

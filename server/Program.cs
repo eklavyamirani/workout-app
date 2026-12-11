@@ -3,7 +3,10 @@ using Microsoft.IdentityModel.Tokens;
 using server.Configuration;
 using server.Data;
 using server.Endpoints;
+using server.Mcp;
 using server.Middleware;
+using ModelContextProtocol.AspNetCore.Authentication;
+using ModelContextProtocol.Authentication;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -53,7 +56,10 @@ var oidcAudience = builder.Configuration["OIDC_AUDIENCE"]
     ?? builder.Configuration["Auth:ClientId"];
 var platformCaFile = builder.Configuration["PLATFORM_CA_FILE"];
 
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+// MCP endpoint for Claude (docs/decisions/0027): only when APP_URL and MCP_ALLOWED_GROUPS are set.
+var mcp = McpSettings.FromConfiguration(builder.Configuration, oidcIssuer);
+
+var authentication = builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
         // Keep JWT claim names ("sub", "iss", "email") instead of mapping to WS-* URIs.
@@ -89,7 +95,74 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         }
     });
 
-builder.Services.AddAuthorization();
+if (mcp is not null)
+{
+    builder.Services.AddSingleton(mcp);
+    builder.Services.AddSingleton<McpAccessCheck>();
+    builder.Services.AddSingleton<WorkoutStore>();
+    builder.Services.AddHttpContextAccessor();
+
+    // Claude's tokens: Pocket ID access tokens whose audience is the MCP resource URL (RFC 8707,
+    // app-platform record 0193), never the app's own client id; groups checked via userinfo.
+    authentication.AddJwtBearer(McpSettings.BearerScheme, options =>
+    {
+        options.MapInboundClaims = false;
+        options.Authority = mcp.Issuer;
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = mcp.Issuer,
+            ValidateAudience = true,
+            ValidAudiences = mcp.Audiences,
+            ValidateLifetime = true,
+            NameClaimType = "sub",
+        };
+        if (!string.IsNullOrWhiteSpace(platformCaFile))
+        {
+            options.BackchannelHttpHandler = PlatformTrust.CreateHandler(platformCaFile);
+        }
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = context =>
+                context.HttpContext.RequestServices.GetRequiredService<McpAccessCheck>().OnTokenValidated(context),
+        };
+    });
+
+    // MCP authorization (RFC 9728): a 401 names the resource metadata, which names Pocket ID.
+    authentication.AddMcp(options =>
+    {
+        options.ForwardAuthenticate = McpSettings.BearerScheme;
+        options.ResourceMetadataUri = new Uri(mcp.ResourceMetadataUrl);
+        options.ResourceMetadata = new ProtectedResourceMetadata
+        {
+            Resource = mcp.Resource,
+            AuthorizationServers = { mcp.Issuer },
+            ScopesSupported = ["openid", "profile", "email", "groups"],
+            ResourceName = "Workout log",
+        };
+    });
+
+    builder.Services.AddMcpServer(options =>
+        {
+            options.ServerInfo = new() { Name = "workout", Version = "1.0.0" };
+            options.ServerInstructions =
+                "The user's workout log from their workout app. Weights are in lbs (0 = bodyweight). "
+                + "Read with list_programs, get_recent_workouts and get_exercise_history; "
+                + "plan_workout adds a workout to the app's calendar for the user to start.";
+        })
+        .WithHttpTransport(options => options.Stateless = true)
+        .WithTools<WorkoutTools>();
+}
+
+builder.Services.AddAuthorization(options =>
+{
+    if (mcp is not null)
+    {
+        options.AddPolicy(McpSettings.Policy, policy => policy
+            .AddAuthenticationSchemes(McpAuthenticationDefaults.AuthenticationScheme)
+            .RequireAuthenticatedUser());
+    }
+});
 
 // CORS
 builder.Services.AddCors(options =>
@@ -135,6 +208,11 @@ app.MapGet("/api/health", async (AppDb appDb, ILoggerFactory loggerFactory, Canc
 
 // Sync endpoints
 app.MapSyncEndpoints();
+
+if (mcp is not null)
+{
+    app.MapMcp(McpSettings.Path).RequireAuthorization(McpSettings.Policy);
+}
 
 app.Run();
 

@@ -21,6 +21,12 @@ public sealed class StubIdentityProvider : IAsyncDisposable
     private readonly string _keyId = Guid.NewGuid().ToString("N");
     private WebApplication? _app;
 
+    /// <summary>Groups userinfo reports per subject (Pocket ID puts none in access tokens).</summary>
+    public Dictionary<string, string[]> Groups { get; } = new();
+
+    /// <summary>Userinfo requests served (to check caching).</summary>
+    public int UserInfoRequests;
+
     public string Issuer { get; private set; } = "";
 
     /// <summary>PEM file holding the CA that signed the issuer's TLS certificate.</summary>
@@ -42,6 +48,7 @@ public sealed class StubIdentityProvider : IAsyncDisposable
             ["jwks_uri"] = $"{Issuer}/.well-known/jwks.json",
             ["authorization_endpoint"] = $"{Issuer}/authorize",
             ["token_endpoint"] = $"{Issuer}/api/oidc/token",
+            ["userinfo_endpoint"] = $"{Issuer}/api/oidc/userinfo",
             ["id_token_signing_alg_values_supported"] = new[] { "RS256" },
         }));
         _app.MapGet("/.well-known/jwks.json", () =>
@@ -61,6 +68,28 @@ public sealed class StubIdentityProvider : IAsyncDisposable
             });
         });
 
+        // Userinfo as Pocket ID answers it: the token's subject and, with scope groups, its groups.
+        _app.MapGet("/api/oidc/userinfo", (HttpRequest request) =>
+        {
+            Interlocked.Increment(ref UserInfoRequests);
+            var header = request.Headers.Authorization.ToString();
+            if (!header.StartsWith("Bearer ")) return Results.Unauthorized();
+            var handler = new JsonWebTokenHandler();
+            var result = handler.ValidateTokenAsync(header["Bearer ".Length..], new TokenValidationParameters
+            {
+                ValidIssuer = Issuer,
+                ValidateAudience = false,
+                IssuerSigningKey = new RsaSecurityKey(_signingKey) { KeyId = _keyId },
+            }).GetAwaiter().GetResult();
+            if (!result.IsValid) return Results.Unauthorized();
+            var sub = (string)result.Claims["sub"];
+            return Results.Json(new Dictionary<string, object>
+            {
+                ["sub"] = sub,
+                ["groups"] = Groups.GetValueOrDefault(sub) ?? Array.Empty<string>(),
+            });
+        });
+
         await _app.StartAsync();
         var port = new Uri(_app.Urls.Single()).Port;
         Issuer = $"https://localhost:{port}";
@@ -68,7 +97,8 @@ public sealed class StubIdentityProvider : IAsyncDisposable
 
     /// <summary>An access token for <paramref name="clientId"/>, signed by this issuer unless
     /// <paramref name="signWith"/> substitutes another key.</summary>
-    public string CreateAccessToken(string clientId, string subject, RSA? signWith = null, string? issuer = null)
+    public string CreateAccessToken(string clientId, string subject, RSA? signWith = null, string? issuer = null,
+        string? audience = null)
     {
         var now = DateTime.UtcNow;
         var key = new RsaSecurityKey(signWith ?? _signingKey) { KeyId = _keyId };
@@ -82,7 +112,8 @@ public sealed class StubIdentityProvider : IAsyncDisposable
             Claims = new Dictionary<string, object>
             {
                 ["sub"] = subject,
-                ["aud"] = new[] { clientId, issuer ?? Issuer },
+                // With an RFC 8707 resource (record 0193), Pocket ID's aud is that resource.
+                ["aud"] = new[] { audience ?? clientId, issuer ?? Issuer },
                 ["client_id"] = clientId,
                 ["scope"] = "openid profile email",
                 ["jti"] = Guid.NewGuid().ToString(),

@@ -2,8 +2,10 @@
 export type ProgramType = 'weightlifting' | 'gzclp' | 'ballet' | 'skill' | 'cardio' | 'custom';
 
 export interface ScheduleConfig {
-  mode: 'weekly' | 'interval' | 'flexible' | 'rotation';
+  // 'once': one planned workout on `date` (planned by Claude over MCP, record 0027)
+  mode: 'weekly' | 'interval' | 'flexible' | 'rotation' | 'once';
   daysOfWeek?: number[];  // 0-6 for weekly mode (0 = Sunday)
+  date?: string;  // local date (YYYY-MM-DD) of a 'once' workout
   intervalDays?: number;  // e.g., every 2 days
   until?: string;  // last local date (YYYY-MM-DD) the schedule puts a session on; set by Stop schedule
 }

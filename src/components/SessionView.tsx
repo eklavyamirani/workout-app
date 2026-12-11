@@ -794,6 +794,14 @@ export function SessionView({
               </div>
             )}
 
+            {/* The exercise's plan (e.g. a workout Claude planned: sets, reps, weight) */}
+            {!isBallet && currentActivity.description && (
+              <div className="mb-4 p-3 bg-blue-50 rounded-lg border border-blue-100">
+                <h3 className="text-xs font-semibold text-blue-700 uppercase tracking-wide mb-1">Plan</h3>
+                <p className="text-sm text-gray-800 whitespace-pre-wrap">{currentActivity.description}</p>
+              </div>
+            )}
+
             {/* Sets/Reps/Weight tracking */}
             {currentActivity.trackingType === 'sets-reps-weight' && (
               <div className="space-y-6">

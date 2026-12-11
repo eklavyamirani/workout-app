@@ -179,6 +179,25 @@ The E2E test suite covers:
 - **Multi-Program** (2 tests) — Managing multiple program types together
 - **OIDC** (6 tests) — Sign-in discovery endpoints, RP-initiated sign-out, session clearing
 
+## Claude (MCP)
+
+The API serves an MCP server at `https://workout.app.ekkylab.uk/api/mcp` (record 0027). Tools:
+`list_programs`, `get_recent_workouts`, `get_exercise_history`, `plan_workout` (adds a one-off
+workout to the calendar for you to start). Weights are in lbs.
+
+Add it in Claude: Settings → Connectors → Add custom connector, URL
+`https://workout.app.ekkylab.uk/api/mcp`, no client id or secret. Claude Code:
+
+```bash
+claude mcp add --transport http workout https://workout.app.ekkylab.uk/api/mcp
+```
+
+Sign-in goes through the platform's Pocket ID (passkey, then consent). Claude identifies itself with
+its Client ID Metadata Document (app-platform record 0193). The server accepts only tokens whose
+audience is the `/api/mcp` URL, from members of `MCP_ALLOWED_GROUPS` (`platform-admins`), checked via
+Pocket ID userinfo. Configuration: `APP_URL` (public URL) and `MCP_ALLOWED_GROUPS`; without both the
+endpoint is off. `MCP_EXTRA_AUDIENCES` accepts more audiences (normally empty).
+
 ## Deployment
 Deployed environments run on the app platform (`eklavyamirani/app-platform`) from
 `platform.toml`: static SPA served by the platform edge, `api` service on `/api/*`, Postgres

@@ -11,7 +11,8 @@ namespace server.Tests;
 /// <summary>The API as on the platform with the MCP endpoint configured (docs/decisions/0027).</summary>
 public class McpAppFactory : ContractAppFactory
 {
-    public const string AppUrl = "http://localhost";
+    // https, as on the platform; requests reach the API over http from the edge (X-Forwarded-Proto).
+    public const string AppUrl = "https://localhost";
     public const string Resource = AppUrl + "/api/mcp";
 
     protected override IEnumerable<KeyValuePair<string, string>> HostSettings()
@@ -56,6 +57,14 @@ public class McpTests : IClassFixture<McpAppFactory>
         return await McpClient.CreateAsync(transport);
     }
 
+    /// <summary>A request as the platform edge forwards it: http, X-Forwarded-Proto https.</summary>
+    private HttpClient ViaEdge(HttpClient? client = null)
+    {
+        client ??= _factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Forwarded-Proto", "https");
+        return client;
+    }
+
     private static async Task<HttpResponseMessage> InitializeAsync(HttpClient client)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/mcp")
@@ -77,17 +86,17 @@ public class McpTests : IClassFixture<McpAppFactory>
     [Fact]
     public async Task WithoutToken_401NamesResourceMetadata()
     {
-        var response = await InitializeAsync(_factory.CreateClient());
+        var response = await InitializeAsync(ViaEdge());
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         var challenge = response.Headers.WwwAuthenticate.ToString();
-        Assert.Contains("resource_metadata=\"http://localhost/.well-known/oauth-protected-resource/api/mcp\"", challenge);
+        Assert.Contains("resource_metadata=\"https://localhost/.well-known/oauth-protected-resource/api/mcp\"", challenge);
     }
 
     [Fact]
     public async Task ResourceMetadata_NamesPocketIdAndTheResource()
     {
-        var response = await _factory.CreateClient().GetAsync("/.well-known/oauth-protected-resource/api/mcp");
+        var response = await ViaEdge().GetAsync("/.well-known/oauth-protected-resource/api/mcp");
 
         response.EnsureSuccessStatusCode();
         var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;

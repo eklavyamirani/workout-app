@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.IdentityModel.Tokens;
 using server.Configuration;
 using server.Data;
@@ -178,6 +179,14 @@ builder.Services.AddCors(options =>
 });
 
 var app = builder.Build();
+
+// TLS ends at the platform edge (Traefik), which sets X-Forwarded-Proto; the pod is reachable only
+// through it. Request.Scheme must be https for the MCP resource metadata, whose URL is https
+// (docs/decisions/0027).
+var forwarded = new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedProto };
+forwarded.KnownNetworks.Clear();
+forwarded.KnownProxies.Clear();
+app.UseForwardedHeaders(forwarded);
 
 app.UseCors();
 app.UseAuthentication();

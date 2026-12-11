@@ -35,6 +35,11 @@ Papertrade (record 0192) is the reference: `platform-admins` from userinfo.
   `programs:*` and appends to `programs:list` with a version check; the app's next pull picks them up
   (`programs:list` conflicts merge on the client).
 
+- **Behind the edge** (fix after the first deploy, 2026-12-11): TLS ends at Traefik, so the API saw
+  `http` and the SDK refused to serve the `https` metadata URL (404). The API now applies
+  `X-Forwarded-Proto` (only that header; the pod is reachable only through Traefik, which sets it).
+  Tests run the app on an `https` URL with requests arriving over `http` plus the header, as on the platform.
+
 ## Alternatives
 | Option | Pros | Cons |
 |--------|------|------|

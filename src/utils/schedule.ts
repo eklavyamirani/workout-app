@@ -22,6 +22,9 @@ export function isScheduledOn(program: Program, date: Date): boolean {
       const daysDiff = Math.round((day.getTime() - created.getTime()) / 86_400_000);
       return daysDiff >= 0 && daysDiff % (schedule.intervalDays || 1) === 0;
     }
+    case 'once':
+      // A planned workout: its one day only (record 0027)
+      return schedule.date === localDateString(date);
     case 'flexible':
     default:
       return false;
@@ -30,7 +33,7 @@ export function isScheduledOn(program: Program, date: Date): boolean {
 
 // Programs whose schedule can be stopped: one that recurs and is not stopped yet
 export function canStopSchedule(schedule: ScheduleConfig, today: string): boolean {
-  if (schedule.mode === 'flexible') return false;
+  if (schedule.mode === 'flexible' || schedule.mode === 'once') return false;
   return !schedule.until || schedule.until >= today;
 }
 
@@ -44,4 +47,10 @@ export function stopSchedule(schedule: ScheduleConfig, today: string): ScheduleC
 export function resumeSchedule(schedule: ScheduleConfig): ScheduleConfig {
   const { until: _until, ...rest } = schedule;
   return rest;
+}
+
+// New workout offers a planned ('once') workout until its day has passed
+export function isStartable(program: Program, today: string): boolean {
+  if (!program.isActive) return false;
+  return program.schedule.mode !== 'once' || (program.schedule.date ?? '') >= today;
 }

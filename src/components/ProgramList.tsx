@@ -29,6 +29,7 @@ const SCHEDULE_LABELS: Record<string, string> = {
   interval: 'Interval',
   flexible: 'Flexible',
   rotation: 'Rotation',
+  once: 'Planned',
 };
 
 export function ProgramList({ 
@@ -170,6 +171,9 @@ export function ProgramList({
                           {PROGRAM_TYPE_LABELS[program.type]} · {SCHEDULE_LABELS[program.schedule.mode]}
                           {program.schedule.mode === 'weekly' && program.schedule.daysOfWeek && (
                             <span> · {program.schedule.daysOfWeek.length} days/week</span>
+                          )}
+                          {program.schedule.mode === 'once' && program.schedule.date && (
+                            <span> · {program.schedule.date}</span>
                           )}
                           {program.schedule.until && program.schedule.until < today && (
                             <span> · Schedule stopped</span>

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Program, ScheduleConfig } from '../../types';
-import { isScheduledOn, canStopSchedule, stopSchedule, resumeSchedule } from '../schedule';
+import { isScheduledOn, canStopSchedule, stopSchedule, resumeSchedule, isStartable } from '../schedule';
 
 function program(schedule: ScheduleConfig, createdAt = new Date(2026, 10, 1, 22, 0).toISOString()): Program {
   return { id: 'p', name: 'P', type: 'custom', schedule, isActive: true, createdAt };
@@ -49,5 +49,27 @@ describe('stop and resume', () => {
   it('resume removes the end', () => {
     expect(resumeSchedule({ mode: 'interval', intervalDays: 3, until: '2026-11-05' }))
       .toEqual({ mode: 'interval', intervalDays: 3 });
+  });
+});
+
+describe('planned (once) workouts', () => {
+  const planned = program({ mode: 'once', date: '2026-11-05' });
+
+  it('is scheduled on its date only', () => {
+    expect(isScheduledOn(planned, nov(5))).toBe(true);
+    expect(isScheduledOn(planned, nov(4))).toBe(false);
+    expect(isScheduledOn(planned, nov(6))).toBe(false);
+  });
+
+  it('has no schedule to stop', () => {
+    expect(canStopSchedule(planned.schedule, '2026-11-01')).toBe(false);
+  });
+
+  it('is startable from New workout until its day has passed', () => {
+    expect(isStartable(planned, '2026-11-01')).toBe(true);
+    expect(isStartable(planned, '2026-11-05')).toBe(true);
+    expect(isStartable(planned, '2026-11-06')).toBe(false);
+    expect(isStartable(program({ mode: 'flexible' }), '2030-01-01')).toBe(true);
+    expect(isStartable({ ...program({ mode: 'flexible' }), isActive: false }, '2026-11-01')).toBe(false);
   });
 });

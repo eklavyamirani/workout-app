@@ -5,7 +5,7 @@ import { workoutDayFor, activitiesForDay } from '../utils/gzclp';
 import { localDateString, addDays } from '../utils/date';
 import { pastSessions } from '../utils/history';
 import { withLoggedActivities } from '../utils/session';
-import { isScheduledOn } from '../utils/schedule';
+import { isScheduledOn, isStartable } from '../utils/schedule';
 import { WorkoutPreview } from './WorkoutPreview';
 
 interface RollingCalendarProps {
@@ -133,9 +133,9 @@ export function RollingCalendar({
 }: RollingCalendarProps) {
   const [preview, setPreview] = useState<{ scheduled: ScheduledSession; dateLabel: string } | null>(null);
   const [showStartPicker, setShowStartPicker] = useState(false);
-  const startablePrograms = programs.filter(p => p.isActive);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
+  const startablePrograms = programs.filter(p => isStartable(p, formatDate(today)));
 
   // Generate next 7 days
   const days: { date: Date; sessions: ScheduledSession[] }[] = [];

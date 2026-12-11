@@ -104,6 +104,9 @@ export function WorkoutPreview({ scheduled, dateLabel, onClose }: WorkoutPreview
                   <div className="min-w-0 flex-1">
                     <div className="font-medium text-gray-900">{activity.name}</div>
                     {detail && <div className="text-xs text-gray-500">{detail}</div>}
+                    {activity.description && !activity.movements?.length && (
+                      <div className="text-xs text-gray-600 mt-1 whitespace-pre-wrap">{activity.description}</div>
+                    )}
                     {activity.movements && activity.movements.length > 0 && (
                       <div className="text-xs text-gray-500 mt-1">
                         {activity.movements.map(m => m.name).join(' · ')}

@@ -149,7 +149,9 @@ if (mcp is not null)
             options.ServerInstructions =
                 "The user's workout log from their workout app. Weights are in lbs (0 = bodyweight). "
                 + "Read with list_programs, get_recent_workouts and get_exercise_history; "
-                + "plan_workout adds a workout to the app's calendar for the user to start.";
+                + "plan_workout adds a workout to the app's calendar for the user to start; "
+                + "update_planned_workout and delete_planned_workout change or remove one not started yet. "
+                + "end_workout ends a workout left in progress or corrects the times of one closed late.";
         })
         .WithHttpTransport(options => options.Stateless = true)
         .WithTools<WorkoutTools>();

@@ -73,7 +73,7 @@ test.describe('Program Management', () => {
     // Step 4: Add exercises
     await page.getByPlaceholder('Exercise name').fill('Squat');
     await page.getByRole('button', { name: 'Add Exercise' }).click();
-    await expect(page.getByText('Squat')).toBeVisible();
+    await expect(page.getByText('Squat', { exact: true })).toBeVisible();
 
     await page.getByRole('button', { name: 'Create Program' }).click();
 

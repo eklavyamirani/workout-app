@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { activitiesForDay } from '../gzclp';
 import {
-  withLoggedActivities, lastActivityTime, workoutEnd, endSession, lastNotesByActivity, lastNextNote,
+  withLoggedActivities, lastActivityTime, workoutEnd, endSession, lastNextNote,
 } from '../session';
 import type { Activity, Session } from '../../types';
 
@@ -81,13 +81,6 @@ describe('notes from last time (#67)', () => {
     { ...base, id: '4', date: '2026-11-20', practiceNext: 'today',
       activities: [{ activityId: 'squat', trackingType: 'sets-reps-weight', notes: 'today' }] },
   ];
-
-  it('takes each exercise from its latest earlier session with a note', () => {
-    expect(lastNotesByActivity(sessions, 'p', '2026-11-20')).toEqual({
-      squat: { date: '2026-11-10', notes: 'knees out' },
-      bench: { date: '2026-11-15', notes: 'pause reps' },
-    });
-  });
 
   it('takes the note for next time from the latest earlier session, skips excluded', () => {
     expect(lastNextNote(sessions, 'p', '2026-11-20')).toEqual({ date: '2026-11-15', notes: 'squat +5' });

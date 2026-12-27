@@ -64,27 +64,6 @@ export function endSession(session: Session, now: Date): Session {
   return { ...session, status: 'partial', endTime: end.toISOString(), duration: durationMinutes(session, end) };
 }
 
-// Each activity's notes from the most recent earlier session of the program that has
-// any, with that session's date (#67: notes from last time)
-export function lastNotesByActivity(
-  sessions: Session[],
-  programId: string,
-  beforeDate: string,
-): Record<string, { date: string; notes: string }> {
-  const result: Record<string, { date: string; notes: string }> = {};
-  const earlier = sessions
-    .filter(s => s.programId === programId && s.date < beforeDate && s.status !== 'skipped')
-    .sort((a, b) => b.date.localeCompare(a.date));
-  for (const session of earlier) {
-    for (const log of session.activities) {
-      if (!result[log.activityId] && log.notes?.trim()) {
-        result[log.activityId] = { date: session.date, notes: log.notes };
-      }
-    }
-  }
-  return result;
-}
-
 // The latest earlier session's note for the next workout (practiceNext), with its date
 export function lastNextNote(
   sessions: Session[],

@@ -1,8 +1,13 @@
 import React, { useState } from 'react';
 import { ArrowLeft, Check } from 'lucide-react';
 import type { Program, ProgramType, ScheduleConfig, Activity, TrackingType } from '../types';
+import { ExercisePicker } from './ExercisePicker';
+import { activityFrom, buildCatalog, exerciseKey, isSameExercise, searchExercises } from '../utils/exerciseCatalog';
 
 interface CreateProgramProps {
+  // Existing programs and their activities, offered as exercises to add
+  programs?: Program[];
+  existingActivities?: Record<string, Activity[]>;
   onComplete: (program: Program, activities: Activity[]) => void;
   onCancel: () => void;
   onSelectGZCLP?: () => void;
@@ -11,7 +16,7 @@ interface CreateProgramProps {
 
 const DAYS_OF_WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-export function CreateProgram({ onComplete, onCancel, onSelectGZCLP, onSelectBallet }: CreateProgramProps) {
+export function CreateProgram({ programs = [], existingActivities = {}, onComplete, onCancel, onSelectGZCLP, onSelectBallet }: CreateProgramProps) {
   const [step, setStep] = useState(1);
   const [programType, setProgramType] = useState<ProgramType | null>(null);
   const [name, setName] = useState('');
@@ -39,14 +44,24 @@ export function CreateProgram({ onComplete, onCancel, onSelectGZCLP, onSelectBal
     );
   }
 
-  function addActivity() {
-    if (!newActivityName.trim()) return;
-    
-    const activity: Partial<Activity> = {
-      id: `activity_${Date.now()}`,
-      name: newActivityName.trim(),
-      trackingType: defaultTrackingType(),
-    };
+  // Exercises tracked the way this program tracks them, not in it yet
+  const catalog = buildCatalog(programs, existingActivities, programType === 'weightlifting')
+    .filter(e => e.exercise.trackingType === defaultTrackingType())
+    .filter(e => !activities.some(a => isSameExercise(a as Activity, e.exercise)));
+  const suggestions = searchExercises(catalog, newActivityName, e => e.exercise.name);
+
+  // Adds a picked exercise, or the typed one. A typed name the user already has is that
+  // exercise, so its notes and sets carry over.
+  function addActivity(picked?: Omit<Activity, 'programId'>) {
+    const typed = newActivityName.trim();
+    if (!picked && !typed) return;
+    const key = exerciseKey(typed);
+    const known = picked
+      ?? catalog.find(e => e.source && key !== '' && exerciseKey(e.exercise.name) === key)?.exercise;
+
+    const activity: Partial<Activity> = known
+      ? activityFrom(known, '', defaultTrackingType())
+      : { id: `activity_${Date.now()}`, name: typed, trackingType: defaultTrackingType() };
 
     if (programType === 'skill' || programType === 'cardio') {
       activity.targetDuration = targetDuration;
@@ -337,7 +352,14 @@ export function CreateProgram({ onComplete, onCancel, onSelectGZCLP, onSelectBal
                 onChange={(e) => setNewActivityName(e.target.value)}
                 placeholder={programType === 'weightlifting' ? 'Exercise name' : 'Activity name'}
                 className="w-full p-3 border border-gray-300 rounded-lg"
+                autoComplete="off"
                 onKeyDown={(e) => e.key === 'Enter' && addActivity()}
+              />
+              <ExercisePicker
+                items={suggestions.map(({ exercise, source }) => ({
+                  id: exercise.id, name: exercise.name, detail: source ?? 'Library',
+                }))}
+                onPick={id => addActivity(suggestions.find(e => e.exercise.id === id)?.exercise)}
               />
               
               {(programType === 'skill' || programType === 'cardio') && (
@@ -356,7 +378,7 @@ export function CreateProgram({ onComplete, onCancel, onSelectGZCLP, onSelectBal
               )}
 
               <button
-                onClick={addActivity}
+                onClick={() => addActivity()}
                 disabled={!newActivityName.trim()}
                 className="w-full py-2 border border-blue-500 text-blue-500 rounded-lg disabled:opacity-50 hover:bg-blue-50 transition-colors"
               >

@@ -12,10 +12,10 @@ import { GZCLPSetup } from './components/GZCLPSetup';
 import { BalletSetup } from './components/BalletSetup';
 import { RollingCalendar } from './components/RollingCalendar';
 import { SessionView } from './components/SessionView';
-import type { Program, Activity, Session, GZCLPWorkoutDay, SetLog } from './types';
+import type { Program, Activity, Session, GZCLPWorkoutDay } from './types';
 import { gzclpDaysKey, workoutDayFor, activitiesForDay } from './utils/gzclp';
-import { lastSetsByActivity } from './utils/history';
-import { withLoggedActivities, endSession, hasResult, lastNotesByActivity, lastNextNote } from './utils/session';
+import { earlierLogs, type EarlierLogs } from './utils/exerciseHistory';
+import { withLoggedActivities, endSession, hasResult, lastNextNote } from './utils/session';
 
 type ViewType = 'loading' | 'home' | 'programs' | 'create-program' | 'gzclp-setup' | 'ballet-setup' | 'session';
 
@@ -31,9 +31,9 @@ export default function App() {
     activities: Activity[];
     session: Session;
     lastNextNote?: { date: string; notes: string };
-    previousSets?: Record<string, SetLog[]>;
-    previousNotes?: Record<string, { date: string; notes: string }>;
-  } | null>(null);
+    // Sessions before this one, for the history of an exercise added later
+    earlierSessions: Session[];
+  } & EarlierLogs | null>(null);
 
   useEffect(() => {
     loadData();
@@ -176,14 +176,16 @@ export default function App() {
     const earlierSessions = await sessionStorage.getByDateRange('0000-00-00', date);
     const all = activities[programId] || [];
 
+    // The day's plan plus exercises this session added (#65)
+    const sessionActivities = withLoggedActivities(activitiesForDay(all, workoutDay), session, all);
+
     setCurrentSession({
       program,
-      // The day's plan plus exercises this session added (#65)
-      activities: withLoggedActivities(activitiesForDay(all, workoutDay), session, all),
+      activities: sessionActivities,
       session,
       lastNextNote: lastNextNote(earlierSessions, programId, date),
-      previousSets: lastSetsByActivity(earlierSessions, programId, date),
-      previousNotes: lastNotesByActivity(earlierSessions, programId, date),
+      earlierSessions,
+      ...earlierLogs(sessionActivities, program, date, earlierSessions, activities),
     });
     setView('session');
   }
@@ -211,17 +213,28 @@ export default function App() {
   }
 
   // An exercise added mid-workout (#65). A new one is stored with the program's
-  // activities (adhoc unless it joins the plan); the session logs it as added.
-  async function handleAddActivity(activity: Activity, isNew: boolean) {
+  // activities (adhoc unless it joins the plan), as is a stored one that joins the plan;
+  // the session logs it as added.
+  async function handleAddActivity(activity: Activity, store: boolean) {
     const programId = activity.programId;
-    if (isNew) {
-      const updated = [...(activities[programId] || []), activity];
+    if (store) {
+      const stored = activities[programId] || [];
+      const updated = stored.some(a => a.id === activity.id)
+        ? stored.map(a => (a.id === activity.id ? activity : a))
+        : [...stored, activity];
       await activityStorage.saveAll(programId, updated);
       setActivities(prev => ({ ...prev, [programId]: updated }));
     }
-    setCurrentSession(prev => (prev && prev.program.id === programId && !prev.activities.some(a => a.id === activity.id)
-      ? { ...prev, activities: [...prev.activities, activity] }
-      : prev));
+    setCurrentSession(prev => {
+      if (!prev || prev.program.id !== programId || prev.activities.some(a => a.id === activity.id)) return prev;
+      const logs = earlierLogs([activity], prev.program, prev.session.date, prev.earlierSessions, activities);
+      return {
+        ...prev,
+        activities: [...prev.activities, activity],
+        previousSets: { ...prev.previousSets, ...logs.previousSets },
+        previousNotes: { ...prev.previousNotes, ...logs.previousNotes },
+      };
+    });
   }
 
   // Ends an unfinished workout from an earlier day without finishing it (#66)
@@ -281,6 +294,8 @@ export default function App() {
   if (view === 'create-program') {
     return (
       <CreateProgram
+        programs={programs}
+        existingActivities={activities}
         onComplete={handleCreateProgram}
         onCancel={() => setView('home')}
         onSelectGZCLP={() => setView('gzclp-setup')}
@@ -313,7 +328,8 @@ export default function App() {
         program={currentSession.program}
         activities={currentSession.activities}
         session={currentSession.session}
-        programActivities={activities[currentSession.program.id] || []}
+        programs={programs}
+        allActivities={activities}
         lastNextNote={currentSession.lastNextNote}
         previousSets={currentSession.previousSets}
         previousNotes={currentSession.previousNotes}

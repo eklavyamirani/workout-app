@@ -242,7 +242,8 @@ public sealed partial class WorkoutTools
     }
 
     // src/utils/exerciseId.ts getBaseExerciseId
-    private static string BaseId(string id) => Regex.Replace(id, @"_\d+_[a-z0-9]+$", "");
+    private static string BaseId(string id) =>
+        Regex.Replace(Regex.Replace(id, @"^program_\d+_", ""), @"_\d+_[a-z0-9]+$", "");
 
     private static string Slug(string name)
     {

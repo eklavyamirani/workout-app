@@ -21,4 +21,13 @@ describe('getBaseExerciseId', () => {
   it('handles simple single-word IDs', () => {
     expect(getBaseExerciseId('plies_1740012345678_x9y8z7')).toBe('plies');
   });
+
+  it.each([
+    ['program_1740012345678_squat', 'squat'],
+    ['program_1740012345678_bench', 'bench'],
+    ['program_1740012345678_lat_pulldown', 'lat_pulldown'],
+    ['program_1740012345678_custom_hack_squat_1740012345000', 'custom_hack_squat_1740012345000'],
+  ])('strips the program prefix of a GZCLP lift: %s', (id, base) => {
+    expect(getBaseExerciseId(id)).toBe(base);
+  });
 });

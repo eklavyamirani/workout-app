@@ -148,7 +148,9 @@ public class McpTests : IClassFixture<McpAppFactory>
                     schedule = new { mode = "weekly", daysOfWeek = new[] { 1, 4 } }, isActive = true, createdAt = now },
                     updatedAt = now, version = 0 },
                 new { key = "activities:p1", value = new[] {
-                    new { id = "bench_press_1_abc", name = "Bench Press", programId = "p1", trackingType = "sets-reps-weight" } },
+                    new { id = "bench_press_1_abc", name = "Bench Press", programId = "p1", trackingType = "sets-reps-weight" },
+                    // A GZCLP lift: the program id comes first (GZCLPSetup)
+                    new { id = "program_1793_squat", name = "Squat", programId = "p1", trackingType = "sets-reps-weight" } },
                     updatedAt = now, version = 0 },
                 new { key = $"sessions:{today}:p1", value = new { id = "s1", programId = "p1", date = today, status = "completed",
                     activities = new[] { new { activityId = "bench_press_1_abc", trackingType = "sets-reps-weight", sets = new[] {
@@ -185,6 +187,7 @@ public class McpTests : IClassFixture<McpAppFactory>
             {
                 new { name = "bench press", sets = 5, reps = 3, weight = 155 },
                 new { name = "Rowing", durationMinutes = 10 },
+                new { name = "Squat", sets = 3, reps = 10 },
             },
         }));
         var programId = planned.GetProperty("programId").GetString()!;
@@ -203,6 +206,7 @@ public class McpTests : IClassFixture<McpAppFactory>
         Assert.Equal("Workout: Long rests\n\n5 × 3 @ 155 lbs", activities[0].GetProperty("description").GetString());
         Assert.Equal("duration", activities[1].GetProperty("trackingType").GetString());
         Assert.Equal(programId, activities[1].GetProperty("programId").GetString());
+        Assert.StartsWith("squat_", activities[2].GetProperty("id").GetString());
     }
 
     [Fact]

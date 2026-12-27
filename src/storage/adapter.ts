@@ -1,4 +1,4 @@
-import type { Program, Activity, Session, ExerciseReference } from '../types';
+import type { Program, Activity, Session, Exercise, ExerciseReference } from '../types';
 import { localGet, localSet, localDelete, localList, localClear } from './local';
 import { isAuthenticated } from './auth';
 import { markDirty, scheduleSyncPush } from './sync';
@@ -8,6 +8,7 @@ import { markDirty, scheduleSyncPush } from './sync';
 // - programs:{id} -> Program
 // - activities:{programId} -> Activity[]
 // - sessions:{date}:{programId} -> Session
+// - exercises:{id} -> Exercise
 
 export const storage = {
   async get<T = unknown>(key: string): Promise<T | null> {
@@ -108,6 +109,21 @@ export const sessionStorage = {
     const sessions = await sessionStorage.getAll();
     return sessions.filter(s => s.date >= startDate && s.date <= endDate);
   }
+};
+
+export const exerciseStorage = {
+  async getAll(): Promise<Exercise[]> {
+    const exercises: Exercise[] = [];
+    for (const key of (await storage.list('exercises:')).sort()) {
+      const exercise = await storage.get<Exercise>(key);
+      if (exercise) exercises.push(exercise);
+    }
+    return exercises;
+  },
+
+  async save(exercise: Exercise): Promise<boolean> {
+    return storage.set(`exercises:${exercise.id}`, exercise);
+  },
 };
 
 export const referenceStorage = {

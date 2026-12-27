@@ -121,7 +121,7 @@ test.describe('Weight training', () => {
     for (let i = 0; i < count; i++) {
       await weights.nth(i).fill('100');
     }
-    await page.getByLabel('Lat Pulldown starting weight').fill('0');
+    await page.getByLabel('Lat Pulldown T3 starting weight').fill('0');
     await page.getByRole('button', { name: 'Create Program' }).click();
 
     await page.getByRole('button', { name: 'Preview GZCLP Program' }).first().click();
@@ -133,7 +133,7 @@ test.describe('Weight training', () => {
     await page.getByText('GZCLP Program').click();
     await page.getByRole('button', { name: 'Continue' }).click();
     await page.getByRole('button', { name: 'Continue' }).click();
-    const squat = page.getByLabel('Squat starting weight', { exact: true });
+    const squat = page.getByLabel('Squat T1 starting weight', { exact: true });
     await squat.pressSequentially('97.5');
     await expect(squat).toHaveValue('97.5');
   });

@@ -1,8 +1,8 @@
 # 0029 — The same exercise across programs: pick it, and its notes and sets carry over
 
-- Date: 2026-12-27 · Status: agent-decided
-- Decided by: Claude Code session, from an owner report and issue #15 · Affects: `src/utils/exerciseCatalog.ts`, `src/utils/exerciseHistory.ts`, `src/components/ExercisePicker.tsx`, `src/components/SessionView.tsx`, `src/components/CreateProgram.tsx`, `src/App.tsx`, `src/utils/exerciseId.ts`, `server/Mcp/WorkoutTools.cs`, `e2e/exercise-identity.spec.ts`
-- Reversibility: easy. No new fields, no stored data rewritten, no server change (the base id follow-up changes only how the server reads ids).
+- Date: 2026-12-27 · Status: agent-decided; "Notes and prefill" superseded-by 0030
+- Decided by: Claude Code session, from an owner report and issue #15 · Affects: `src/utils/exerciseCatalog.ts`, `src/utils/exerciseHistory.ts`, `src/components/ExercisePicker.tsx`, `src/components/SessionView.tsx`, `src/components/CreateProgram.tsx`, `src/App.tsx`, `e2e/exercise-identity.spec.ts`
+- Reversibility: easy. No new fields, no stored data rewritten, no server change.
 
 ## Context
 - Adding an exercise took free text only, so the log has "Cable crunch" and "Cable crunches", "Lateral
@@ -25,10 +25,6 @@
   programs, then the built-in library for lifting programs. A picked exercise keeps its base id and name.
   A typed name with the key of an exercise the user has becomes that exercise; if it is already in the
   workout, it opens. "Also add to every future workout" applies to picked ones too.
-- **Base id of GZCLP lifts** (follow-up, 2026-12-27): `getBaseExerciseId` and the server's `BaseId` took
-  the lift in `program_<n>_squat` for the random suffix and returned `program`, the same for squat, bench,
-  deadlift, ohp and rdl. Both now drop the program prefix first. Stored ids are not rewritten: references
-  exist only for ballet movements, whose ids have no such prefix.
 
 ## Alternatives
 | Option | Pros | Cons |
@@ -44,6 +40,9 @@
 - The exercise page (#74) is built: it should use `isSameExercise`.
 - MCP `get_exercise_history` and `plan_workout` still match names exactly (ignoring case); give them the
   same key if Claude's history misses a spelling.
+- `getBaseExerciseId` turns `program_<n>_squat` (and bench, deadlift, ohp, rdl) into `program`. Nothing
+  visible breaks today: it keys references, which only ballet movements have, and `exerciseBaseId` avoids
+  it here. Fix it before giving lifts references.
 
 ## Review
 (owner's comments)

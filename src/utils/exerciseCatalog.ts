@@ -35,10 +35,17 @@ export function exerciseKey(name: string): string {
   return words(name).join('');
 }
 
+// The id without what makes it unique to a program: GZCLP's program prefix, or the
+// _timestamp_random suffix. The prefix goes first: in program_123_squat, getBaseExerciseId
+// would take _123_squat for the suffix.
+export function exerciseBaseId(id: string): string {
+  return getBaseExerciseId(id.replace(/^program_\d+_/, ''));
+}
+
 type Named = Pick<Activity, 'id' | 'name'>;
 
 export function isSameExercise(a: Named, b: Named): boolean {
-  if (getBaseExerciseId(a.id) === getBaseExerciseId(b.id)) return true;
+  if (exerciseBaseId(a.id) === exerciseBaseId(b.id)) return true;
   const key = exerciseKey(a.name);
   return key !== '' && key === exerciseKey(b.name);
 }
@@ -99,7 +106,7 @@ export function activityFrom(
   trackingType: TrackingType = exercise.trackingType,
 ): Activity {
   return {
-    id: `${getBaseExerciseId(exercise.id)}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    id: `${exerciseBaseId(exercise.id)}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     name: exercise.name,
     programId,
     trackingType,

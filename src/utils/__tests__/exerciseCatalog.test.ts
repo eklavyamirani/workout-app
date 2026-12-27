@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { activityFrom, buildCatalog, exerciseKey, isSameExercise, searchExercises } from '../exerciseCatalog';
+import { activityFrom, buildCatalog, exerciseBaseId, exerciseKey, isSameExercise, searchExercises } from '../exerciseCatalog';
 import type { Activity, Program } from '../../types';
 
 const act = (id: string, name: string, extra: Partial<Activity> = {}): Activity => ({
@@ -35,6 +35,7 @@ describe('isSameExercise', () => {
   });
 
   it('keeps GZCLP lifts of one program apart', () => {
+    expect(exerciseBaseId('program_1793_squat')).toBe('squat');
     expect(isSameExercise(act('program_1793_squat', 'Squat'), act('program_1793_bench', 'Bench Press'))).toBe(false);
   });
 

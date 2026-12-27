@@ -122,6 +122,11 @@ public class SeedTests : IClassFixture<AppFactory>
                 },
                 new SyncChange
                 {
+                    Key = "exercises:a1", UpdatedAt = now,
+                    Value = JsonSerializer.SerializeToElement(new { id = "a1", name = "Squat", ids = new[] { "a1" }, cues = "private cue" })
+                },
+                new SyncChange
+                {
                     Key = "references:a1", UpdatedAt = now,
                     Value = JsonSerializer.SerializeToElement(new
                     {
@@ -164,6 +169,7 @@ public class SeedTests : IClassFixture<AppFactory>
         Assert.Equal(5, set.GetProperty("reps").GetInt32());
         Assert.Equal(4, session.GetProperty("activities")[1].GetProperty("customValues").GetProperty("laps").GetInt32());
         Assert.Equal("Squat", rows["activities:p1"][0].GetProperty("name").GetString());
+        Assert.Equal("Squat", rows["exercises:a1"].GetProperty("name").GetString());
         Assert.Equal(0, rows["references:a1"].GetProperty("youtubeLinks").GetArrayLength());
 
         // Synthetic fixture users are untouched.

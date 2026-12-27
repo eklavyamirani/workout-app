@@ -40,8 +40,9 @@
 - The exercise page (#74) is built: it should use `isSameExercise`.
 - MCP `get_exercise_history` and `plan_workout` still match names exactly (ignoring case); give them the
   same key if Claude's history misses a spelling.
-- `getBaseExerciseId` turns `program_<n>_squat` into `program`, so GZCLP lifts with one-word ids share
-  one set of references. Found here, not changed: a fix must move the stored references.
+- `getBaseExerciseId` turns `program_<n>_squat` (and bench, deadlift, ohp, rdl) into `program`. Nothing
+  visible breaks today: it keys references, which only ballet movements have, and `exerciseBaseId` avoids
+  it here. Fix it before giving lifts references.
 
 ## Review
 (owner's comments)

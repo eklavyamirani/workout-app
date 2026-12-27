@@ -5,7 +5,9 @@ import { GZCLP_CONFIGS } from '../types';
 import { BalletGlossary } from './BalletGlossary';
 import { RoutineBuilder } from './RoutineBuilder';
 import { ExerciseReferencePopover } from './ExerciseReferencePopover';
+import { ExercisePicker } from './ExercisePicker';
 import { getBaseExerciseId } from '../utils/exerciseId';
+import { activityFrom, buildCatalog, exerciseKey, isSameExercise, searchExercises } from '../utils/exerciseCatalog';
 import { sanitizeWeightInput, parseWeight, formatWeight, formatSetWeight } from '../utils/weight';
 import { logger } from '../utils/logger';
 import { workoutEnd, durationMinutes, hasResult } from '../utils/session';
@@ -14,19 +16,20 @@ interface SessionViewProps {
   program: Program;
   activities: Activity[];
   session: Session;
-  // Every activity of the program, for adding one mid-workout (#65)
-  programActivities?: Activity[];
+  // Every program and its activities, for adding an exercise mid-workout (#65)
+  programs?: Program[];
+  allActivities?: Record<string, Activity[]>;
   // The latest earlier session's note for this one (practiceNext)
   lastNextNote?: { date: string; notes: string };
-  // Sets from each activity's most recent earlier session, keyed by activity id
+  // Sets last logged for each activity's exercise, keyed by activity id
   previousSets?: Record<string, SetLog[]>;
-  // Each activity's notes from the last session that had any (#67)
+  // The last notes on each activity's exercise (#67)
   previousNotes?: Record<string, { date: string; notes: string }>;
   onUpdateSession: (session: Session) => void;
   onComplete: (session: Session) => void;
   onUpdateActivities?: (activities: Activity[]) => void;
-  // Adds an exercise to this workout; isNew stores it with the program (#65)
-  onAddActivity?: (activity: Activity, isNew: boolean) => void;
+  // Adds an exercise to this workout; store saves it with the program (#65)
+  onAddActivity?: (activity: Activity, store: boolean) => void;
   // Takes an added exercise with nothing logged back out of this workout
   onRemoveActivity?: (activityId: string) => void;
   onCancel: () => void;
@@ -118,7 +121,8 @@ export function SessionView({
   program,
   activities,
   session,
-  programActivities = [],
+  programs = [],
+  allActivities = {},
   lastNextNote,
   previousSets,
   previousNotes,
@@ -176,7 +180,7 @@ export function SessionView({
   const currentLog = session.activities.find(a => a.activityId === currentActivity?.id);
 
   // Opening an exercise fills weight and reps from its own last set: this session's,
-  // else its previous session's, else the starting weight and tier reps. Never from
+  // else the exercise's last logged ones, else the starting weight and tier reps. Never from
   // the exercise shown before.
   useEffect(() => {
     if (!currentActivity || currentActivity.trackingType !== 'sets-reps-weight') return;
@@ -319,7 +323,24 @@ export function SessionView({
   // Opens the added exercise once the parent passes it in
   const [openOnArrival, setOpenOnArrival] = useState<string | null>(null);
   const isGzclp = program.type === 'gzclp';
+  const programActivities = allActivities[program.id] ?? [];
   const addable = programActivities.filter(a => !activities.some(x => x.id === a.id));
+  // The user's exercises from other programs, then the library's for lifting programs
+  const catalog = buildCatalog(
+    programs.filter(p => p.id !== program.id),
+    allActivities,
+    defaultTrackingType(program) === 'sets-reps-weight',
+  ).filter(e => ![...programActivities, ...activities].some(a => isSameExercise(a, e.exercise)));
+  const suggestions = searchExercises(
+    [
+      ...addable.map(a => ({ id: a.id, name: a.name, detail: 'This program', add: () => addProgramExercise(a) })),
+      ...catalog.map(({ exercise, source }) => ({
+        id: exercise.id, name: exercise.name, detail: source ?? 'Library', add: () => addFromCatalog(exercise),
+      })),
+    ],
+    newExerciseName,
+    item => item.name,
+  );
 
   useEffect(() => {
     if (!openOnArrival) return;
@@ -339,7 +360,7 @@ export function SessionView({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [showAddExercise]);
 
-  function addExercise(activity: Activity, isNew: boolean) {
+  function addExercise(activity: Activity, store: boolean) {
     if (!onAddActivity) return;
     if (!session.activities.some(a => a.activityId === activity.id)) {
       saveSession({
@@ -347,23 +368,58 @@ export function SessionView({
         activities: [...session.activities, { activityId: activity.id, trackingType: activity.trackingType, added: true }],
       });
     }
-    onAddActivity(activity, isNew);
+    onAddActivity(activity, store);
     setOpenOnArrival(activity.id);
     setShowAddExercise(false);
     setNewExerciseName('');
     setAddToPlan(false);
   }
 
+  // GZCLP plans come from its day templates, so an added exercise never joins them
+  const planFields = addToPlan && !isGzclp ? {} : { adhoc: true };
+
+  function addProgramExercise(activity: Activity) {
+    const joinsPlan = !!activity.adhoc && addToPlan && !isGzclp;
+    addExercise(joinsPlan ? { ...activity, adhoc: undefined } : activity, joinsPlan);
+  }
+
+  function addFromCatalog(exercise: Omit<Activity, 'programId'>, trackingType?: TrackingType) {
+    addExercise({ ...activityFrom(exercise, program.id, trackingType), ...planFields }, true);
+  }
+
+  // A typed name the user already has is that exercise, not a new one
   function addNewExercise() {
     const name = newExerciseName.trim();
     if (!name) return;
+    const key = exerciseKey(name);
+    const isTyped = (a: Pick<Activity, 'name' | 'trackingType'>) =>
+      key !== '' && exerciseKey(a.name) === key && a.trackingType === newExerciseType;
+
+    const open = activities.findIndex(isTyped);
+    if (open >= 0) {
+      goToActivity(open);
+      setShowAddExercise(false);
+      setNewExerciseName('');
+      return;
+    }
+    const inProgram = addable.find(isTyped);
+    if (inProgram) {
+      addProgramExercise(inProgram);
+      return;
+    }
+    // Tracked another way it is a separate activity, still linked to the exercise
+    const known = [...programActivities, ...catalog.filter(e => e.source).map(e => e.exercise)]
+      .find(a => key !== '' && exerciseKey(a.name) === key);
+    if (known) {
+      addFromCatalog(known, newExerciseType);
+      return;
+    }
     addExercise({
       id: `activity_${Date.now()}`,
       name,
       programId: program.id,
       trackingType: newExerciseType,
-      // GZCLP plans come from its day templates, so a new exercise never joins them
-      ...(addToPlan && !isGzclp ? {} : { adhoc: true }),
+      ...planFields,
     }, true);
   }
 
@@ -1025,44 +1081,23 @@ export function SessionView({
               </button>
             </div>
             <div className="overflow-y-auto flex-1">
-              {addable.length > 0 && (
-                <section aria-labelledby="add-existing-heading" className="p-4 border-b border-gray-100">
-                  <h4 id="add-existing-heading" className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
-                    From this program
-                  </h4>
-                  <ul className="divide-y divide-gray-100">
-                    {addable.map(a => (
-                      <li key={a.id} className="flex items-center justify-between gap-2 py-2">
-                        <span className="min-w-0 truncate text-gray-900">{a.name}</span>
-                        <button
-                          onClick={() => addExercise(a, false)}
-                          aria-label={`Add ${a.name}`}
-                          className="flex items-center gap-1 px-3 py-1.5 text-sm bg-blue-500 text-white rounded-lg hover:bg-blue-600 flex-shrink-0"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          Add
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
               <form
                 className="p-4 space-y-3"
                 onSubmit={(e) => { e.preventDefault(); addNewExercise(); }}
               >
-                <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wide">New exercise</h4>
                 <div>
                   <label htmlFor="new-exercise-name" className="block text-sm text-gray-600 mb-1">Name</label>
                   <input
                     id="new-exercise-name"
                     value={newExerciseName}
                     onChange={(e) => setNewExerciseName(e.target.value)}
-                    placeholder="e.g. Pull-ups"
+                    placeholder="Search your exercises or type a new one"
                     className="w-full p-2 border border-gray-300 rounded-lg"
-                    autoFocus={addable.length === 0}
+                    autoComplete="off"
+                    autoFocus={suggestions.length === 0}
                   />
                 </div>
+                <ExercisePicker items={suggestions} onPick={id => suggestions.find(x => x.id === id)?.add()} />
                 <div>
                   <label htmlFor="new-exercise-type" className="block text-sm text-gray-600 mb-1">Tracking</label>
                   <select

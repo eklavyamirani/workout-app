@@ -19,3 +19,6 @@ One line per decision, appended by the session where the owner decided (see [REA
 - 2026-11-28 · workout-2026-11-28-1 · draft · parked · Fix a mistyped set after you've finished the workout — no reason given
 - 2026-11-28 · workout-2026-11-28-2 · #74 · approved · One page per exercise: every session's sets and notes for that lift — "promising"
 - 2026-12-07 · workout-2026-11-21-2 · #55 · expired · Show which plates to load for the weight you're about to lift — prototype preview expired with no decision (the preview was removed on 2026-11-25; prototype #57 was closed by the cleanup job)
+- 2026-12-27 · workout-2026-12-27-1 · draft · rejected · Tell you when a set is a new best — "W1 is vanity, not interesting."
+- 2026-12-27 · workout-2026-12-27-2 · draft · rejected · Log a workout you did on an earlier day — "V1, W2, W3 might be useful in future."
+- 2026-12-27 · workout-2026-12-27-3 · draft · rejected · Weekly sets per muscle, across all your programs — "V1, W2, W3 might be useful in future."

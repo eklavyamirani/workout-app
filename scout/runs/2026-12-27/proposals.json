@@ -1,0 +1,128 @@
+{
+  "run": "2026-12-27",
+  "app": "workout",
+  "focus": null,
+  "proposals": [
+    {
+      "id": "workout-2026-12-27-1",
+      "app": "workout",
+      "created_at": "2026-12-27",
+      "ttl": 30,
+      "rank": 1,
+      "title": "Tell you when a set is a new best",
+      "problem": "When you log your heaviest squat yet, or more reps than ever at a weight, the app says nothing. To find out you have to open that exercise's page and compare the sets yourself, so on a day that feels flat you can miss that you are progressing.",
+      "evidence": [
+        {
+          "source_url": "https://github.com/LiamMorrow/LiftLog/issues/452",
+          "quote_or_summary": "Asks for a list of personal bests at the end of a workout: a \"Nice way to see if you’re making progress even on days\" that don't feel like it."
+        },
+        {
+          "source_url": "https://github.com/astashov/liftosaur/issues/719",
+          "quote_or_summary": "Hevy user on being told about a record as the set is logged: it \"genuinely motivates me to keep progressing.\""
+        },
+        {
+          "source_url": "https://github.com/eklavyamirani/workout-app/blob/e81dfa8/src/utils/exerciseHistory.ts#L111-L124",
+          "quote_or_summary": "The app today: the exercise page works out the top weight of each workout, but nothing compares a new set with it."
+        },
+        {
+          "source_url": "https://github.com/eklavyamirani/workout-app/blob/e81dfa8/docs/decisions/0032-exercise-page-rename-merge.md",
+          "quote_or_summary": "The app today: the exercise page shows every workout's sets and a top-weight line; it is opened by hand."
+        }
+      ],
+      "hypothesis": "If we add a short \"New best\" line to the set that beats your history, and repeat those lines when you finish, the owner would see progress without opening any page or typing anything.",
+      "acceptance_criteria": [
+        "After logging a set, it is marked \"Heaviest yet\" (more weight than any earlier set of that exercise, in any program) or \"Most reps at 135\" (more reps than any earlier set at that weight or heavier); only the first applies if both do",
+        "No mark for the first workout with an exercise, for warm-up sets, or for equalling a best; deleting the set removes the mark",
+        "The View dialog of the finished workout lists that day's bests in one line each; no sound, pop-up, streak or badge count",
+        "Worked out from the logged sets when shown, using the shared exercise history (records 0030 and 0032), so merged exercises count as one; nothing new is stored and the API and sync format don't change",
+        "Unit tests for the rules, and a Playwright test in anonymous mode with earlier sessions in the fixture"
+      ],
+      "success_signal": "In the next few weeks the owner notices at least two bests they would not have looked up.",
+      "effort_estimate": "S",
+      "strongest_reason_not_to_build": "On a program that adds weight most sessions, nearly every main lift is a new best, so the mark may mean little, and the exercise page built this week already shows the trend. The two requests have no votes, and one mostly wants sounds and icons.",
+      "revisits": null
+    },
+    {
+      "id": "workout-2026-12-27-2",
+      "app": "workout",
+      "created_at": "2026-12-27",
+      "ttl": 30,
+      "rank": 2,
+      "title": "Log a workout you did on an earlier day",
+      "problem": "If you trained yesterday without the app, or practised ballet at home and forgot to log it, there is no way to add it: New workout always starts today, and yesterday's planned workout disappears from the calendar. The gap stays in your history, or the work goes under the wrong day.",
+      "evidence": [
+        {
+          "source_url": "https://github.com/LiamMorrow/LiftLog/issues/649",
+          "quote_or_summary": "Trains after midnight: \"the workout gets logged for the next day\". The maintainer's answer is to change the date in the history; the person then settled for that."
+        },
+        {
+          "source_url": "https://github.com/astashov/liftosaur/issues/317",
+          "quote_or_summary": "A user asks for \"editing the time (day) and duration of any workout\"."
+        },
+        {
+          "source_url": "https://github.com/wger-project/wger/issues/2590",
+          "quote_or_summary": "Request titled \"Option to add a training session later\"; the text only adds that it should be outside a training plan."
+        },
+        {
+          "source_url": "https://github.com/eklavyamirani/workout-app/blob/e81dfa8/src/components/RollingCalendar.tsx#L195-L216",
+          "quote_or_summary": "The app today: New workout starts every program with today's date."
+        },
+        {
+          "source_url": "https://github.com/eklavyamirani/workout-app/blob/e81dfa8/src/components/RollingCalendar.tsx#L143-L156",
+          "quote_or_summary": "The app today: the calendar runs from today forward, and Past workouts lists only workouts that were started."
+        }
+      ],
+      "hypothesis": "If we add a day choice (Today, Yesterday, or a date) to New workout, the owner would fill in a missed workout in under a minute and the history would match what they really did.",
+      "acceptance_criteria": [
+        "New workout keeps Today as the default with no extra tap; choosing Yesterday or an earlier date opens the same logging screen, clearly headed with that day",
+        "A workout logged for an earlier day asks for its length (or leaves it empty) instead of timing how long the typing took, and shows no rest times",
+        "It never replaces a workout already stored for that program and day (record 0014): that one is opened instead; future dates can't be chosen",
+        "Weights are suggested from workouts before that day, and logging it doesn't disturb a newer workout's place in the program's order of workouts",
+        "Playwright in anonymous mode with a fixed clock: log yesterday, reload, see it in Past workouts and on the exercise page; checks that a length left empty survives sync, with no API change"
+      ],
+      "success_signal": "Within a month the owner adds at least one workout after the fact, and no session is logged under a day it didn't happen.",
+      "effort_estimate": "M",
+      "strongest_reason_not_to_build": "Nothing shows that the owner forgets to log, and the one person who described the problem fully decided they could live with it. The parked idea of editing finished workouts might serve the same need more generally.",
+      "revisits": null
+    },
+    {
+      "id": "workout-2026-12-27-3",
+      "app": "workout",
+      "created_at": "2026-12-27",
+      "ttl": 30,
+      "rank": 3,
+      "title": "Weekly sets per muscle, across all your programs",
+      "problem": "When you mix GZCLP with your own workouts, it is hard to see that a week had 14 hard sets for legs and 3 for back. You would have to open each workout and count before deciding what to add next week.",
+      "evidence": [
+        {
+          "source_url": "https://github.com/LiamMorrow/LiftLog/issues/396",
+          "quote_or_summary": "Asks for a muscle label on exercises to \"track weekly sets and training volume, for each muscles individually\" (3 thumbs-up)."
+        },
+        {
+          "source_url": "https://github.com/astashov/liftosaur/issues/622",
+          "quote_or_summary": "Asks for a muscle distribution chart to \"look back at the last week/month/3 months/ 6months/ year\" (3 thumbs-up)."
+        },
+        {
+          "source_url": "https://github.com/astashov/liftosaur/issues/684",
+          "quote_or_summary": "Counter-evidence too: wants \"weekly volume per muscle group\" but finds the count misleading once some sets are logged differently."
+        },
+        {
+          "source_url": "https://github.com/eklavyamirani/workout-app/blob/e81dfa8/src/types/index.ts#L100-L119",
+          "quote_or_summary": "The app today: the built-in lifts carry muscle groups, but they are only shown as text, never counted."
+        }
+      ],
+      "hypothesis": "If we add a small table of sets per muscle for this week and the last four, the owner would spot a neglected muscle when planning the next week.",
+      "acceptance_criteria": [
+        "One table: muscles as rows, this week and the four before as columns, counting logged working sets (not warm-ups) from every program",
+        "Each set counts once for the exercise's first listed muscle; the page says so in one line",
+        "Built-in lifts need no setup; an exercise without a muscle is listed under \"Not assigned\" and can be given one from its exercise page in two taps",
+        "Plain numbers only: no targets, ratings or advice on what to train",
+        "Unit tests for the counting, including merged exercises and week edges, and a Playwright test in anonymous mode; the muscle is a new optional field on the stored exercise, with no server change"
+      ],
+      "success_signal": "Over a month the owner looks at the table when planning a week at least twice, and changes a workout because of it once.",
+      "effort_estimate": "M",
+      "strongest_reason_not_to_build": "The owner's own list of wanted insights is progress, rest, plateaus and deloads, not muscles, and GZCLP already fixes the balance of the main lifts. Exercises the owner typed in have no muscle yet, so the table starts half empty.",
+      "revisits": null
+    }
+  ]
+}

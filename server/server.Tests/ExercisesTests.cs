@@ -1,32 +1,28 @@
+using System.Text.Json;
 using server.Mcp;
 
 namespace server.Tests;
 
-/// <summary>The same cases as src/utils/__tests__/exerciseCatalog.test.ts: the rules must agree.</summary>
+/// <summary>
+/// The cases in Fixtures/exercise-rules.json, which src/utils/__tests__/exerciseCatalog.test.ts
+/// runs too: the server's rules and the app's must agree (docs/decisions/0033).
+/// </summary>
 public class ExercisesTests
 {
+    private static readonly Dictionary<string, string[][]> Rules = JsonSerializer.Deserialize<Dictionary<string, string[][]>>(
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "exercise-rules.json")))!;
+
+    public static IEnumerable<object[]> Cases(string kind) => Rules[kind];
+
     [Theory]
-    [InlineData("Cable crunch", "Cable crunches")]
-    [InlineData("Pull ups", "Pull-ups")]
-    [InlineData("Pullups", "pull up")]
-    [InlineData("Close-Grip Bench Press", "Close grip bench press")]
-    [InlineData("Dumbell bicep curl", "DB Bicep Curls")]
-    [InlineData("Cable Fly", "Cable flies")]
-    [InlineData("Développé", "developpe")]
+    [MemberData(nameof(Cases), "sameName")]
     public void SameName(string a, string b) => Assert.Equal(Exercises.Key(a), Exercises.Key(b));
 
     [Theory]
-    [InlineData("Bench press", "Close grip bench press")]
-    [InlineData("Bicep curls", "Dumbbell bicep curl")]
-    [InlineData("Leg press", "Leg curl")]
+    [MemberData(nameof(Cases), "otherName")]
     public void OtherName(string a, string b) => Assert.NotEqual(Exercises.Key(a), Exercises.Key(b));
 
     [Theory]
-    [InlineData("activity_1793", "activity_1793")]
-    [InlineData("activity_1793_1797_ab12cd", "activity_1793")]
-    [InlineData("activity_1793_0", "activity_1793_0")]
-    [InlineData("activity_1793_0_1797_ab12cd", "activity_1793_0")]
-    [InlineData("program_1793_squat", "squat")]
-    [InlineData("squat_1797_ab12cd", "squat")]
+    [MemberData(nameof(Cases), "baseIds")]
     public void BaseId(string id, string expected) => Assert.Equal(expected, Exercises.BaseId(id));
 }

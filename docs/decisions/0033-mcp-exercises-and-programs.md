@@ -13,7 +13,7 @@
 
 ## Decision
 - `Exercises.cs` repeats the app's rules in C#: base id, name key, stored records. The tests on both sides
-  hold the same cases. History, plans and new programs all go through it.
+  read the same cases, `server/server.Tests/Fixtures/exercise-rules.json`. History, plans and new programs all go through it.
 - `get_exercise_history` returns notes and cues too, and includes sessions of deleted programs when the
   exercise is kept.
 - `list_programs` shows the workouts in order with the next one marked, and targets; `get_recent_workouts`
@@ -22,6 +22,8 @@
   starting weights, so they are not written into the exercise's text, which would go stale.
 - Planned sets and reps are also stored as the activity's `target`, so the app suggests the weight for that
   rep range. The plan's text stays: `update_planned_workout` and app versions before 0031 read it.
+- What `create_program` writes is a fixture (`mcp-program.json`): the server test compares with it, and an e2e
+  test opens it in the app.
 
 ## Alternatives
 | Option | Pros | Cons |
@@ -33,6 +35,6 @@
 
 ## Revisit if
 - The owner asks Claude to change a recurring program: add an update tool then.
-- The app's name rules change: change `Exercises.cs` and both test lists.
+- The app's name rules change: add the case to `exercise-rules.json`, then change both copies.
 
 ## Review

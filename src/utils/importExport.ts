@@ -141,10 +141,16 @@ export function prepareImportedProgram(
     isActive: true,
   };
 
+  const time = Date.now();
+  const newId = (index: number) => `activity_${time}_${index}`;
   const newActivities: Activity[] = activities.map((activity, index) => ({
     ...activity,
-    id: `activity_${Date.now()}_${index}`,
+    id: newId(index),
     programId: newProgramId,
+  }));
+  newProgram.workouts = program.workouts?.map(w => ({
+    ...w,
+    activityIds: w.activityIds.map(id => newId(activities.findIndex(a => a.id === id))),
   }));
 
   return { program: newProgram, activities: newActivities };

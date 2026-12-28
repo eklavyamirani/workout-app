@@ -17,9 +17,17 @@ export interface Program {
   schedule: ScheduleConfig;
   isActive: boolean;
   createdAt: string;
-  // GZCLP specific
+  // The workouts of a program with more than one; they take turns in this order (record
+  // 0031). Without it, the program's activities are its one workout.
+  workouts?: Workout[];
+  lastWorkoutDay?: number;  // number of the workout done last
   currentWeek?: number;
-  lastWorkoutDay?: number;  // 1-4 for GZCLP rotation
+}
+
+export interface Workout {
+  number: number;  // stays the same when workouts are reordered; sessions refer to it
+  name: string;
+  activityIds: string[];
 }
 
 // GZCLP Types
@@ -40,6 +48,7 @@ export const GZCLP_CONFIGS: Record<GZCLPTier, GZCLPConfig> = {
   T3: { tier: 'T3', sets: 3, reps: 15, amrapSet: 3, weightIncrement: 5, progressionThreshold: 25 },
 };
 
+// Days of GZCLP programs made before record 0031 (gzclp:{programId}:days); newer ones have workouts
 export interface GZCLPWorkoutDay {
   dayNumber: number;  // 1-4
   name: string;  // e.g., "Day 1 - Squat Focus"
@@ -72,6 +81,7 @@ export interface Activity {
   equipment?: string;
   tier?: GZCLPTier;
   startingWeight?: number;
+  target?: { sets?: number; reps?: number };  // a tier has its own, see targetOf
   // For duration-based
   targetDuration?: number;  // minutes
   // For ballet routines - notes describing the routine
@@ -234,6 +244,7 @@ export interface SetLog {
   reps: number;
   isWarmup: boolean;
   isAmrap?: boolean;
+  targetReps?: number;  // reps the exercise was planned for when this set was logged
   rpe?: number;  // 1-10 scale
   restDuration?: number;  // seconds
   timestamp: string;
@@ -271,7 +282,7 @@ export interface Session {
   practiceNext?: string;  // note for the next session of the program
   lastActivityAt?: string;  // ISO 8601 datetime of the last save while in progress (#66)
   skipReason?: string;
-  workoutDay?: number;  // GZCLP rotation day (1-4) this session follows
+  workoutDay?: number;  // number of the program's workout this session follows
 }
 
 // Scheduled Session (for calendar view)
@@ -281,7 +292,8 @@ export interface ScheduledSession {
   programType: ProgramType;
   date: string;
   activities: Activity[];
-  workoutDayName?: string;  // GZCLP day template, e.g. "Day 2 - Bench Focus"
+  workoutDay?: number;
+  workoutDayName?: string;  // e.g. "Day 2 - Bench Focus"; unset for a program with one workout
   session?: Session;  // filled if started/completed
 }
 

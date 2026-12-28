@@ -13,6 +13,7 @@ import { sanitizeWeightInput, parseWeight, formatWeight, formatSetWeight } from 
 import { findExercise } from '../utils/exercises';
 import { pastLogs, suggestSet, type History } from '../utils/exerciseHistory';
 import { shortDate } from '../utils/date';
+import { describeTarget, targetOf, workoutOf } from '../utils/workouts';
 import { logger } from '../utils/logger';
 import { workoutEnd, durationMinutes, hasResult } from '../utils/session';
 
@@ -319,11 +320,13 @@ export function SessionView({
   const [addToPlan, setAddToPlan] = useState(false);
   // Opens the added exercise once the parent passes it in
   const [openOnArrival, setOpenOnArrival] = useState<string | null>(null);
-  const isGzclp = program.type === 'gzclp';
+  // The days of an old GZCLP program can't change
+  const canAddToPlan = program.type !== 'gzclp';
+  const workoutName = workoutOf(history.workouts[program.id] ?? [], session)?.name;
   const programActivities = history.activities[program.id] ?? [];
-  // A GZCLP lift has a slot per tier: offered once, and not if today has it in a tier
+  // An exercise can be in several workouts of the program: offered once, and not if today has it
   const addable = programActivities.filter((a, i) => !activities.some(x => x.id === a.id)
-    && !(a.tier && [...activities, ...programActivities.slice(0, i)].some(x => isSameExercise(x, a))));
+    && ![...activities, ...programActivities.slice(0, i)].some(x => isSameExercise(x, a)));
   // The user's exercises from other programs, then the library's for lifting programs
   const catalog = buildCatalog(
     history.programs.filter(p => p.id !== program.id),
@@ -374,11 +377,10 @@ export function SessionView({
     setAddToPlan(false);
   }
 
-  // GZCLP plans come from its day templates, so an added exercise never joins them
-  const planFields = addToPlan && !isGzclp ? {} : { adhoc: true };
+  const planFields = addToPlan ? {} : { adhoc: true };
 
   function addProgramExercise(activity: Activity) {
-    const joinsPlan = !!activity.adhoc && addToPlan && !isGzclp;
+    const joinsPlan = !!activity.adhoc && addToPlan;
     addExercise(joinsPlan ? { ...activity, adhoc: undefined } : activity, joinsPlan);
   }
 
@@ -507,12 +509,14 @@ export function SessionView({
     const updatedActivities = [...session.activities];
     const existingIndex = updatedActivities.findIndex(a => a.activityId === currentActivity.id);
 
+    const targetReps = targetOf(currentActivity)?.reps;
     const newSet: SetLog = {
       id: `set_${Date.now()}`,
       setNumber: (currentLog?.sets?.length || 0) + 1,
       weight: currentWeight,
       reps: currentReps,
       isWarmup: false,
+      ...(targetReps ? { targetReps } : {}),
       timestamp: new Date().toISOString(),
     };
 
@@ -597,6 +601,7 @@ export function SessionView({
               <div>
                 <h1 className="text-xl font-bold text-gray-900">{program.name}</h1>
                 <p className="text-sm text-gray-500">
+                  {workoutName && `${workoutName} · `}
                   {isBallet ? 'Routine' : 'Activity'} {currentActivityIndex + 1} of {activities.length}
                 </p>
               </div>
@@ -694,9 +699,14 @@ export function SessionView({
           <div className="bg-white rounded-lg border border-gray-200 p-4 sm:p-6">
             {/* Routine header with edit button */}
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xl font-semibold text-gray-900">
-                {currentActivity.name}
-              </h2>
+              <div className="min-w-0">
+                <h2 className="text-xl font-semibold text-gray-900">
+                  {currentActivity.name}
+                </h2>
+                {describeTarget(currentActivity) && (
+                  <p className="text-sm text-gray-500">{describeTarget(currentActivity)}</p>
+                )}
+              </div>
               <div className="flex items-center gap-1">
               {canRemoveCurrent && (
                 <button
@@ -1118,10 +1128,10 @@ export function SessionView({
                     ))}
                   </select>
                 </div>
-                {!isGzclp && (
+                {canAddToPlan && (
                   <label className="flex items-center gap-2 text-sm text-gray-700">
                     <input type="checkbox" checked={addToPlan} onChange={(e) => setAddToPlan(e.target.checked)} />
-                    Also add to every future workout of {program.name}
+                    Also add to every future {workoutName ?? 'workout'} of {program.name}
                   </label>
                 )}
                 <button

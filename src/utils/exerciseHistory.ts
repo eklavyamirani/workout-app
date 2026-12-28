@@ -1,14 +1,14 @@
-import type { Activity, ActivityLog, Exercise, GZCLPTier, GZCLPWorkoutDay, Program, Session, SetLog } from '../types';
+import type { Activity, ActivityLog, Exercise, GZCLPTier, Program, Session, SetLog } from '../types';
 import { GZCLP_CONFIGS } from '../types';
 import { exerciseBaseId } from './exerciseCatalog';
 import { findExercise } from './exercises';
-import { activitiesForDay } from './gzclp';
+import { targetOf, workoutOf, type PlannedWorkout } from './workouts';
 
 // What the history of an exercise is read from
 export interface History {
   programs: Program[];
   activities: Record<string, Activity[]>;
-  gzclpDays: Record<string, GZCLPWorkoutDay[]>;
+  workouts: Record<string, PlannedWorkout[]>;  // by program id
   sessions: Session[];
   exercises: Exercise[];
 }
@@ -27,7 +27,7 @@ export function pastLogs(
   history: History,
   beforeDate?: string,
 ): PastLog[] {
-  const { programs, activities, gzclpDays, sessions, exercises } = history;
+  const { programs, activities, workouts, sessions, exercises } = history;
   const isBallet = programs.find(p => p.id === activity.programId)?.type === 'ballet';
   const ids = isBallet ? undefined : findExercise(exercises, activity)?.ids;
 
@@ -39,9 +39,10 @@ export function pastLogs(
         (session.programId === activity.programId && log.activityId === activity.id)
         || ids?.includes(exerciseBaseId(log.activityId)));
       if (logs.length === 0) return [];
-      const all = activities[session.programId] ?? [];
-      const day = gzclpDays[session.programId]?.find(d => d.dayNumber === session.workoutDay);
-      const slots = [...activitiesForDay(all, day), ...all];
+      const slots = [
+        ...workoutOf(workouts[session.programId] ?? [], session)?.activities ?? [],
+        ...activities[session.programId] ?? [],
+      ];
       return logs.map(log => ({
         log,
         session,
@@ -67,23 +68,23 @@ export interface SuggestedSet {
 // The weight and reps to start an exercise with.
 // - A workout planned for one day keeps its planned weight.
 // - Otherwise the last set in the slot's rep range, whichever program it was in; any reps
-//   for a slot without a target. A set done in a tier counts for the tier's reps, so an
+//   for a slot without a target. A set counts for the reps it was planned for, so an
 //   AMRAP set of 8 at the T1 weight is not taken for a T2 set.
 // - A starting weight holds until such a set is logged after the program was created.
 export function suggestSet(
-  activity: Pick<Activity, 'tier' | 'startingWeight'>,
+  activity: Pick<Activity, 'tier' | 'target' | 'startingWeight'>,
   past: PastLog[],
   program?: Pick<Program, 'schedule' | 'createdAt'>,
 ): SuggestedSet {
-  const target = activity.tier && GZCLP_CONFIGS[activity.tier].reps;
+  const target = targetOf(activity)?.reps;
   const start = activity.startingWeight;
   if (start === undefined || program?.schedule.mode !== 'once') {
     for (const entry of past) {
       const { log, session, tier } = entry;
       if (start !== undefined && program && (session.startTime ?? session.date) <= program.createdAt) continue;
-      const doneFor = tier && GZCLP_CONFIGS[tier].reps;
+      const tierReps = tier && GZCLP_CONFIGS[tier].reps;
       const set = log.sets?.filter(s => !s.isWarmup
-        && (!target || repRange(doneFor ?? s.reps) === repRange(target))).pop();
+        && (!target || repRange(s.targetReps ?? tierReps ?? s.reps) === repRange(target))).pop();
       if (set) return { weight: set.weight, reps: target ?? set.reps, from: { ...entry, set } };
     }
   }

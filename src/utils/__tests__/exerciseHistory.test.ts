@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { pastLogs, selectNotes, suggestSet, type History } from '../exerciseHistory';
 import { listExercises } from '../exercises';
+import { programWorkouts } from '../workouts';
 import type { Activity, ActivityLog, GZCLPWorkoutDay, Program, Session } from '../../types';
 
 const program = (id: string, extra: Partial<Program> = {}): Program => ({
@@ -22,7 +23,10 @@ const session = (date: string, programId: string, activities: ActivityLog[], ext
 const history = (
   programs: Program[], activities: Record<string, Activity[]>, sessions: Session[],
   gzclpDays: Record<string, GZCLPWorkoutDay[]> = {},
-): History => ({ programs, activities, sessions, gzclpDays, exercises: listExercises(programs, activities, []) });
+): History => ({
+  programs, activities, sessions, exercises: listExercises(programs, activities, []),
+  workouts: Object.fromEntries(programs.map(p => [p.id, programWorkouts(p, activities[p.id], gzclpDays[p.id])])),
+});
 
 const bench = act('p', 'bench1', 'Bench press');
 const other = act('q', 'bench2', 'Bench Press');
@@ -94,6 +98,16 @@ describe('suggestSet', () => {
     ]);
     expect(suggestSet(t2, pastLogs(t2, h)).weight).toBe(115);
     expect(suggestSet(t1, pastLogs(t1, h)).weight).toBe(155);
+  });
+
+  it('uses the target of an ordinary exercise, and what a set was planned for', () => {
+    const fives: Activity = { ...bench, target: { sets: 3, reps: 5 } };
+    expect(suggest(fives, [mixed])).toEqual([155, 5]);
+    // Six reps of a planned five are still a set of five
+    const over = session('2026-11-09', 'p', [log('bench1', [[160, 6]])]);
+    expect(suggest(fives, [mixed, over])).toEqual([155, 5]);
+    over.activities[0].sets![0].targetReps = 5;
+    expect(suggest(fives, [mixed, over])).toEqual([160, 5]);
   });
 
   it('knows the tier of a GZCLP program made with one activity for both tiers', () => {

@@ -37,8 +37,10 @@ export function exerciseKey(name: string): string {
 
 // The id without what makes it unique to a program: GZCLP's program prefix, or the
 // _timestamp_random suffix. The prefix goes first: in program_123_squat, getBaseExerciseId
-// would take _123_squat for the suffix.
+// would take _123_squat for the suffix. Imported exercises (activity_123_0) have no suffix:
+// without it they would all be "activity".
 export function exerciseBaseId(id: string): string {
+  if (/^activity_\d+_\d+$/.test(id)) return id;
   return getBaseExerciseId(id.replace(/^program_\d+_/, ''));
 }
 

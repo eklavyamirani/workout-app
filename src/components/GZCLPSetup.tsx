@@ -10,7 +10,7 @@ import { shortDate } from '../utils/date';
 interface GZCLPSetupProps {
   // Earlier workouts, to suggest starting weights from
   history: History;
-  onComplete: (program: Program, activities: Activity[], workoutDays: GZCLPWorkoutDay[]) => void;
+  onComplete: (program: Program, activities: Activity[]) => void;
   onCancel: () => void;
 }
 
@@ -110,7 +110,7 @@ export function GZCLPSetup({ history, onComplete, onCancel }: GZCLPSetupProps) {
     const program: Program = {
       id: programId,
       name: programName,
-      type: 'gzclp',
+      type: 'weightlifting',
       schedule: { mode: 'rotation' },
       isActive: true,
       createdAt: new Date().toISOString(),
@@ -118,25 +118,29 @@ export function GZCLPSetup({ history, onComplete, onCancel }: GZCLPSetupProps) {
       lastWorkoutDay: 0,
     };
 
-    // One activity per slot; the days point to them
+    // Every workout has its own activities, so each can be changed on its own later
     const activities: Activity[] = [];
-    const activityIds = new Map<string, string>();
-    slots.forEach(({ exercise, tier }, key) => {
-      const activity = { ...activityFrom(exercise, programId), tier, startingWeight: parseWeight(weightText(key)) };
+    function addActivity(tier: GZCLPTier, exerciseId: string): string {
+      const key = slotKey(tier, exerciseId);
+      const activity = {
+        ...activityFrom(slots.get(key)!.exercise, programId),
+        tier,
+        startingWeight: parseWeight(weightText(key)),
+      };
       activities.push(activity);
-      activityIds.set(key, activity.id);
-    });
-    const activityId = (tier: GZCLPTier, exerciseId: string) => activityIds.get(slotKey(tier, exerciseId))!;
-
-    const finalWorkoutDays: GZCLPWorkoutDay[] = Object.values(workoutDays).map(day => ({
-      dayNumber: day.dayNumber!,
+      return activity.id;
+    }
+    program.workouts = Object.values(workoutDays).map(day => ({
+      number: day.dayNumber!,
       name: day.name!,
-      t1ExerciseId: activityId('T1', day.t1ExerciseId!),
-      t2ExerciseId: activityId('T2', day.t2ExerciseId!),
-      t3ExerciseIds: (day.t3ExerciseIds || []).map(id => activityId('T3', id)),
+      activityIds: [
+        addActivity('T1', day.t1ExerciseId!),
+        addActivity('T2', day.t2ExerciseId!),
+        ...(day.t3ExerciseIds || []).map(id => addActivity('T3', id)),
+      ],
     }));
 
-    onComplete(program, activities, finalWorkoutDays);
+    onComplete(program, activities);
   }
 
   const currentDayData = workoutDays[currentDay];

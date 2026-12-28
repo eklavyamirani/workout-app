@@ -1,8 +1,8 @@
 import React, { useEffect } from 'react';
 import { X, Check } from 'lucide-react';
 import type { Activity, ActivityLog, ScheduledSession, SessionStatus } from '../types';
-import { GZCLP_CONFIGS } from '../types';
 import { formatSetWeight } from '../utils/weight';
+import { describeTarget } from '../utils/workouts';
 
 interface WorkoutPreviewProps {
   scheduled: ScheduledSession;
@@ -20,10 +20,8 @@ const STATUS_LABELS: Record<SessionStatus, string> = {
 
 function activityDetail(activity: Activity): string | null {
   const parts: string[] = [];
-  if (activity.tier) {
-    const config = GZCLP_CONFIGS[activity.tier];
-    parts.push(`${activity.tier} · ${config.sets}×${config.reps}+`);
-  }
+  const target = describeTarget(activity);
+  if (target) parts.push(target);
   if (activity.startingWeight) parts.push(`start ${activity.startingWeight} lbs`);
   else if (activity.tier && activity.startingWeight === 0) parts.push('bodyweight');
   if (activity.targetDuration) parts.push(`${activity.targetDuration} min`);

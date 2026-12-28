@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { activitiesForDay } from '../gzclp';
+import { programWorkouts } from '../workouts';
 import {
   withLoggedActivities, lastActivityTime, workoutEnd, endSession, lastNextNote,
 } from '../session';
-import type { Activity, Session } from '../../types';
+import type { Activity, Program, Session } from '../../types';
 
 const act = (id: string, extra: Partial<Activity> = {}): Activity => ({
   id, name: id, programId: 'p', trackingType: 'sets-reps-weight', ...extra,
@@ -19,7 +19,7 @@ const setAt = (timestamp: string) => ({ id: timestamp, setNumber: 1, weight: 100
 describe('adhoc activities (#65)', () => {
   it('are never part of a plan', () => {
     const all = [act('squat'), act('pullup', { adhoc: true })];
-    expect(activitiesForDay(all, undefined).map(a => a.id)).toEqual(['squat']);
+    expect(programWorkouts({} as Program, all)[0].activities.map(a => a.id)).toEqual(['squat']);
   });
 
   it('show in the session that added them, even with nothing logged', () => {

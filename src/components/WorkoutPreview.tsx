@@ -8,6 +8,7 @@ interface WorkoutPreviewProps {
   scheduled: ScheduledSession;
   dateLabel: string;
   onClose: () => void;
+  onOpenExercise: (activity: Activity) => void;
 }
 
 const STATUS_LABELS: Record<SessionStatus, string> = {
@@ -57,7 +58,7 @@ function LoggedResult({ log }: { log: ActivityLog }) {
 
 // Read-only view of a workout from the calendar: the plan before it starts (#18),
 // and what was logged once it has started or finished
-export function WorkoutPreview({ scheduled, dateLabel, onClose }: WorkoutPreviewProps) {
+export function WorkoutPreview({ scheduled, dateLabel, onClose, onOpenExercise }: WorkoutPreviewProps) {
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') onClose();
@@ -100,7 +101,17 @@ export function WorkoutPreview({ scheduled, dateLabel, onClose }: WorkoutPreview
                 <li key={activity.id} className="flex gap-3 px-4 py-3">
                   <span className="text-sm text-gray-400 w-5 text-right flex-shrink-0">{index + 1}</span>
                   <div className="min-w-0 flex-1">
-                    <div className="font-medium text-gray-900">{activity.name}</div>
+                    {scheduled.programType === 'ballet' ? (
+                      <div className="font-medium text-gray-900">{activity.name}</div>
+                    ) : (
+                      <button
+                        onClick={() => onOpenExercise(activity)}
+                        title="All workouts with this exercise"
+                        className="font-medium text-left text-blue-700 hover:underline"
+                      >
+                        {activity.name}
+                      </button>
+                    )}
                     {detail && <div className="text-xs text-gray-500">{detail}</div>}
                     {activity.description && !activity.movements?.length && (
                       <div className="text-xs text-gray-600 mt-1 whitespace-pre-wrap">{activity.description}</div>

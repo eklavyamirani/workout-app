@@ -10,6 +10,7 @@ This application is a workout tracker that I want to use to track my workouts. M
 - Programs with several workouts that take turns, on set days or whenever you train
 - Track weights, sets, reps, durations, and ballet routines
 - Rolling calendar with upcoming sessions
+- A page per exercise: every workout's sets and notes, top weight over time; rename and merge duplicates
 - Cross-device sync with user accounts (optional)
 - Anonymous mode — works fully offline with localStorage, just like a static site
 - Import/export programs as JSON

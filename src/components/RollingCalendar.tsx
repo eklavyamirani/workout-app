@@ -19,6 +19,7 @@ interface RollingCalendarProps {
   // Ends an unfinished workout without finishing it (#66)
   onEndSession: (programId: string, date: string) => void;
   onSplitSession: (programId: string, fromDate: string, toDate: string) => void;
+  onOpenExercise: (activity: Activity) => void;
 }
 
 // Days back that finished workouts stay listed under "Past workouts"
@@ -131,8 +132,9 @@ export function RollingCalendar({
   onStartSession,
   onSkipSession,
   onEndSession,
+  onOpenExercise,
 }: RollingCalendarProps) {
-  const [preview, setPreview] = useState<{ scheduled: ScheduledSession; dateLabel: string } | null>(null);
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
   const [showStartPicker, setShowStartPicker] = useState(false);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -161,6 +163,13 @@ export function RollingCalendar({
         dateLabel: getDateLabel(date, today),
       }];
     });
+
+  // Looked up on every render, so it follows changes made while it is open
+  const keyOf = (s: ScheduledSession) => `${s.date}:${s.programId}`;
+  const preview = [
+    ...days.flatMap(d => d.sessions.map(scheduled => ({ scheduled, dateLabel: getDateLabel(d.date, today) }))),
+    ...past,
+  ].find(p => keyOf(p.scheduled) === previewKey);
 
   return (
     <div className="p-4 space-y-4">
@@ -291,7 +300,7 @@ export function RollingCalendar({
 
                     <div className="flex items-center gap-2 flex-shrink-0">
                       <button
-                        onClick={() => setPreview({ scheduled, dateLabel: getDateLabel(date, today) })}
+                        onClick={() => setPreviewKey(keyOf(scheduled))}
                         className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
                         title={scheduled.session ? 'Details' : 'Preview'}
                         aria-label={`${scheduled.session ? 'View' : 'Preview'} ${scheduled.programName}`}
@@ -337,7 +346,7 @@ export function RollingCalendar({
             {past.map(({ scheduled, dateLabel }) => (
               <li key={`${scheduled.date}-${scheduled.programId}`} className="flex items-center">
                 <button
-                  onClick={() => setPreview({ scheduled, dateLabel })}
+                  onClick={() => setPreviewKey(keyOf(scheduled))}
                   className="min-w-0 flex-1 flex items-center gap-3 px-4 py-3 text-left hover:bg-gray-50"
                   aria-label={`View ${scheduled.programName}, ${dateLabel}`}
                 >
@@ -394,7 +403,8 @@ export function RollingCalendar({
         <WorkoutPreview
           scheduled={preview.scheduled}
           dateLabel={preview.dateLabel}
-          onClose={() => setPreview(null)}
+          onClose={() => setPreviewKey(null)}
+          onOpenExercise={onOpenExercise}
         />
       )}
     </div>

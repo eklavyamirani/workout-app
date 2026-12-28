@@ -1,0 +1,64 @@
+{
+  "programs:program_1_mcp": {
+    "id": "program_1_mcp",
+    "name": "Winter",
+    "type": "weightlifting",
+    "isActive": true,
+    "schedule": {
+      "mode": "weekly",
+      "daysOfWeek": [
+        1,
+        4
+      ]
+    },
+    "workouts": [
+      {
+        "name": "Push",
+        "number": 1,
+        "activityIds": [
+          "activity_1_1_mcp0"
+        ]
+      },
+      {
+        "name": "Heavy",
+        "number": 2,
+        "activityIds": [
+          "activity_1_1_mcp1",
+          "bike_1_mcp2"
+        ]
+      }
+    ],
+    "createdAt": "2027-01-01T00:00:00Z"
+  },
+  "activities:program_1_mcp": [
+    {
+      "id": "activity_1_1_mcp0",
+      "name": "Bench Press",
+      "target": {
+        "reps": 8,
+        "sets": 3
+      },
+      "programId": "program_1_mcp",
+      "description": "Elbows in",
+      "trackingType": "sets-reps-weight",
+      "startingWeight": 135
+    },
+    {
+      "id": "activity_1_1_mcp1",
+      "name": "Bench Press",
+      "target": {
+        "reps": 3,
+        "sets": 5
+      },
+      "programId": "program_1_mcp",
+      "trackingType": "sets-reps-weight"
+    },
+    {
+      "id": "bike_1_mcp2",
+      "name": "Bike",
+      "programId": "program_1_mcp",
+      "trackingType": "duration",
+      "targetDuration": 10
+    }
+  ]
+}

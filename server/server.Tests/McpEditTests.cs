@@ -1,6 +1,8 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using server.Tests.Fixtures;
@@ -283,6 +285,19 @@ public class McpEditTests : IClassFixture<McpAppFactory>
         var workouts = rows[$"programs:{id}"].Value.GetProperty("workouts");
         Assert.Equal([1, 2], workouts.EnumerateArray().Select(w => w.GetProperty("number").GetInt32()));
         Assert.Equal(ids.Skip(1), workouts[1].GetProperty("activityIds").EnumerateArray().Select(x => x.GetString()!));
+
+        // e2e/mcp-program.spec.ts opens exactly this in the app
+        var written = new JsonObject
+        {
+            [$"programs:{id}"] = JsonNode.Parse(rows[$"programs:{id}"].Value.GetRawText()),
+            [$"activities:{id}"] = JsonNode.Parse(rows[$"activities:{id}"].Value.GetRawText()),
+        };
+        written[$"programs:{id}"]!["createdAt"] = "2027-01-01T00:00:00Z";
+        var text = written.ToJsonString().Replace(id, "program_1_mcp");
+        for (var i = 0; i < ids.Count; i++) text = text.Replace(ids[i], Regex.Replace(ids[i], "_[0-9]+_[a-z0-9]+$", $"_1_mcp{i}"));
+        var fixture = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "mcp-program.json"));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(fixture), JsonNode.Parse(text)),
+            $"create_program writes something else now; update Fixtures/mcp-program.json:\n{text}");
 
         // After the first workout the second is next
         var program = JsonSerializer.Deserialize<Dictionary<string, object>>(rows[$"programs:{id}"].Value.GetRawText())!;

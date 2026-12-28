@@ -1,0 +1,29 @@
+{
+  "sameName": [
+    ["Cable crunch", "Cable crunches"],
+    ["Lateral raise", "Lateral raises"],
+    ["Pull ups", "Pull-ups"],
+    ["Pullups", "pull up"],
+    ["Bench Press", "bench  press"],
+    ["Close-Grip Bench Press", "Close grip bench press"],
+    ["Dumbell bicep curl", "DB Bicep Curls"],
+    ["Cable Fly", "Cable flies"],
+    ["Développé", "developpe"],
+    ["Farmer's walk", "Farmers walk"]
+  ],
+  "otherName": [
+    ["Bench press", "Close grip bench press"],
+    ["Squat", "Front squat"],
+    ["Bicep curls", "Dumbbell bicep curl"],
+    ["Leg press", "Leg curl"]
+  ],
+  "baseIds": [
+    ["activity_1793", "activity_1793"],
+    ["activity_1793_1797_ab12cd", "activity_1793"],
+    ["activity_1793_0", "activity_1793_0"],
+    ["activity_1793_0_1797_ab12cd", "activity_1793_0"],
+    ["program_1793_squat", "squat"],
+    ["program_1793_leg_curl", "leg_curl"],
+    ["squat_1797_ab12cd", "squat"]
+  ]
+}

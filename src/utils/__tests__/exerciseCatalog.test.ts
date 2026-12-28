@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { activityFrom, buildCatalog, exerciseBaseId, exerciseKey, isSameExercise, searchExercises } from '../exerciseCatalog';
 import type { Activity, Program } from '../../types';
+import rules from '../../../server/server.Tests/Fixtures/exercise-rules.json';
 
 const act = (id: string, name: string, extra: Partial<Activity> = {}): Activity => ({
   id, name, programId: 'p', trackingType: 'sets-reps-weight', ...extra,
@@ -9,24 +10,11 @@ const program = (id: string, type: Program['type'] = 'weightlifting'): Program =
   id, name: `Program ${id}`, type, schedule: { mode: 'flexible' }, isActive: true, createdAt: '',
 });
 
-describe('exerciseKey', () => {
-  it.each([
-    ['Cable crunch', 'Cable crunches'],
-    ['Lateral raise', 'Lateral raises'],
-    ['Pull ups', 'Pull-ups'],
-    ['Pullups', 'pull up'],
-    ['Bench Press', 'bench  press'],
-    ['Close-Grip Bench Press', 'Close grip bench press'],
-    ['Dumbell bicep curl', 'DB Bicep Curls'],
-    ['Cable Fly', 'Cable flies'],
-  ])('%s = %s', (a, b) => expect(exerciseKey(a)).toBe(exerciseKey(b)));
-
-  it.each([
-    ['Bench press', 'Close grip bench press'],
-    ['Squat', 'Front squat'],
-    ['Bicep curls', 'Dumbbell bicep curl'],
-    ['Leg press', 'Leg curl'],
-  ])('%s ≠ %s', (a, b) => expect(exerciseKey(a)).not.toBe(exerciseKey(b)));
+// Shared with the server, which has the same rules in C# (record 0033)
+describe('exercise rules', () => {
+  it.each(rules.sameName)('%s = %s', (a, b) => expect(exerciseKey(a)).toBe(exerciseKey(b)));
+  it.each(rules.otherName)('%s ≠ %s', (a, b) => expect(exerciseKey(a)).not.toBe(exerciseKey(b)));
+  it.each(rules.baseIds)('%s → %s', (id, base) => expect(exerciseBaseId(id)).toBe(base));
 });
 
 describe('isSameExercise', () => {

@@ -7,7 +7,7 @@ namespace server.Mcp;
 
 /// <summary>
 /// Which activities are the same exercise, by the app's rules (src/utils/exerciseCatalog.ts and
-/// exercises.ts, records 0029 and 0030): by base id, else by name. Keep the two in step.
+/// exercises.ts, records 0029 and 0030): by base id, else by name. Both are tested with Fixtures/exercise-rules.json.
 /// </summary>
 public sealed class Exercises
 {

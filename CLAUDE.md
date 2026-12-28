@@ -22,6 +22,8 @@ go in the PR (and a `docs/handoff/` note when work is handed over).
   not install competing version managers.
 - `dotnet test server/server.Tests` needs a Docker daemon (Testcontainers).
   On macOS: `colima start` (colima and docker-cli come from mise).
+- `npm --prefix demo run serve` starts the whole app with fixture data, signed
+  in. Use it to check any change that crosses the app and the server.
 
 ## Contract reminders
 

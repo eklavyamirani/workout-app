@@ -36,6 +36,7 @@ sequentially, never renumber.
 | [0028](0028-mcp-edit-plans-end-workouts.md) | 2026-12-11 | MCP: `update_planned_workout` / `delete_planned_workout` (planned, not started); `end_workout` ends an in-progress workout or corrects a finished one's times; errors reach Claude; transient DB retry | agent-decided |
 | [0029](0029-same-exercise-across-programs.md) | 2026-12-27 | Same exercise across programs: matched by base id or normalized name when read; notes and prefill cross programs; add screens search existing exercises and the library (#15) | agent-decided |
 | [0030](0030-exercises-and-plans.md) | 2026-12-27 | Exercises are shared, programs only place them: weights by rep range from any program, notes list, cues; a GZCLP lift has a slot per tier. Next: plans of several workouts, exercise page, MCP | accepted (owner design review); step 1 built |
+| [0031](0031-programs-of-several-workouts.md) | 2026-12-28 | Programs hold one or more workouts that take turns; GZCLP is a template; edit, combine and archive programs; optional set and rep targets | accepted (step 2 of 0030) |
 
 ## Status (2026-10-24)
 

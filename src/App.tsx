@@ -8,18 +8,19 @@ import { SyncStatus } from './components/SyncStatus';
 import { Toast } from './components/Toast';
 import { ProgramList } from './components/ProgramList';
 import { CreateProgram } from './components/CreateProgram';
+import { EditProgram } from './components/EditProgram';
 import { GZCLPSetup } from './components/GZCLPSetup';
 import { BalletSetup } from './components/BalletSetup';
 import { RollingCalendar } from './components/RollingCalendar';
 import { SessionView } from './components/SessionView';
 import type { Program, Activity, Session, Exercise, GZCLPWorkoutDay } from './types';
-import { gzclpDaysKey, workoutDayFor, activitiesForDay } from './utils/gzclp';
+import { gzclpDaysKey, nextWorkout, programWorkouts, workoutOf } from './utils/workouts';
 import { listExercises } from './utils/exercises';
 import { exerciseBaseId } from './utils/exerciseCatalog';
 import type { History } from './utils/exerciseHistory';
 import { withLoggedActivities, endSession, hasResult, lastNextNote } from './utils/session';
 
-type ViewType = 'loading' | 'home' | 'programs' | 'create-program' | 'gzclp-setup' | 'ballet-setup' | 'session';
+type ViewType = 'loading' | 'home' | 'programs' | 'create-program' | 'edit-program' | 'gzclp-setup' | 'ballet-setup' | 'session';
 
 export default function App() {
   const [view, setView] = useState<ViewType>('loading');
@@ -34,13 +35,15 @@ export default function App() {
     session: Session;
     lastNextNote?: { date: string; notes: string };
   } | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   // Stored exercises; the others are worked out from the activities
   const [storedExercises, setStoredExercises] = useState<Exercise[]>([]);
 
   const history: History = {
     programs,
     activities,
-    gzclpDays,
+    workouts: Object.fromEntries(programs.map(p =>
+      [p.id, programWorkouts(p, activities[p.id] || [], gzclpDays[p.id])])),
     sessions: Object.values(sessions),
     exercises: listExercises(programs, activities, storedExercises),
   };
@@ -102,13 +105,27 @@ export default function App() {
     setView(v => (v === 'loading' ? 'home' : v));
   }
 
-  async function handleCreateProgram(program: Program, programActivities: Activity[]) {
+  // Saves a new or edited program, and archives the programs whose workouts it took over
+  async function handleSaveProgram(program: Program, programActivities: Activity[], archive: string[] = []) {
+    // Removed exercises that were logged stay, outside the plan, so past workouts keep their names
+    const logged = new Set(history.sessions
+      .filter(s => s.programId === program.id)
+      .flatMap(s => s.activities.map(log => log.activityId)));
+    const removed = (activities[program.id] || [])
+      .filter(a => !programActivities.some(x => x.id === a.id) && (a.adhoc || logged.has(a.id)))
+      .map(a => ({ ...a, adhoc: true }));
+    const all = [...programActivities, ...removed];
+    await activityStorage.saveAll(program.id, all);
     await programStorage.save(program);
-    await activityStorage.saveAll(program.id, programActivities);
-    
-    setPrograms([...programs, program]);
-    setActivities({ ...activities, [program.id]: programActivities });
-    setView('home');
+    for (const archived of programs.filter(p => archive.includes(p.id))) {
+      await programStorage.save({ ...archived, isActive: false });
+    }
+
+    const isNew = !programs.some(p => p.id === program.id);
+    setPrograms([...programs, ...(isNew ? [program] : [])].map(p =>
+      p.id === program.id ? program : archive.includes(p.id) ? { ...p, isActive: false } : p));
+    setActivities({ ...activities, [program.id]: all });
+    setView(isNew ? 'home' : 'programs');
   }
 
   async function handleSaveExercise(exercise: Exercise) {
@@ -154,18 +171,7 @@ export default function App() {
     setPrograms(prev => prev.map(p => (p.id === program.id ? program : p)));
   }
 
-  async function handleGZCLPComplete(program: Program, programActivities: Activity[], workoutDays: GZCLPWorkoutDay[]) {
-    await programStorage.save(program);
-    await activityStorage.saveAll(program.id, programActivities);
-    await storage.set(gzclpDaysKey(program.id), workoutDays);
-
-    setPrograms([...programs, program]);
-    setActivities({ ...activities, [program.id]: programActivities });
-    setGzclpDays({ ...gzclpDays, [program.id]: workoutDays });
-    setView('home');
-  }
-
-  async function handleStartSession(programId: string, date: string) {
+  async function handleStartSession(programId: string, date: string, workoutDay?: number) {
     const program = programs.find(p => p.id === programId);
     if (!program) return;
 
@@ -173,10 +179,12 @@ export default function App() {
     // Storage is the source of truth: never replace a session the in-memory map missed
     let session = sessions[sessionKey] ?? await sessionStorage.get(date, programId) ?? undefined;
 
-    // GZCLP sessions follow one day of the rotation (#20)
-    const workoutDay = program.type === 'gzclp'
-      ? workoutDayFor(program, gzclpDays[programId] || [], session)
-      : undefined;
+    // A session follows one workout of the program: its own, the chosen one or the next (#20)
+    const workouts = history.workouts[programId];
+    const started = session?.status !== 'skipped' ? workoutOf(workouts, session) : undefined;
+    const workout = started
+      ?? workouts.find(w => workoutDay !== undefined && w.number === workoutDay)
+      ?? nextWorkout(workouts, program.lastWorkoutDay);
 
     // Starting a skipped day (New workout) reopens it; a skip logs nothing to lose
     if (session?.status === 'skipped') {
@@ -185,7 +193,7 @@ export default function App() {
         status: 'in-progress',
         startTime: new Date().toISOString(),
         skipReason: undefined,
-        ...(workoutDay ? { workoutDay: workoutDay.dayNumber } : {}),
+        ...(workout.number !== undefined ? { workoutDay: workout.number } : {}),
       };
       await sessionStorage.save(session);
     }
@@ -198,19 +206,17 @@ export default function App() {
         status: 'in-progress',
         startTime: new Date().toISOString(),
         activities: [],
-        ...(workoutDay ? { workoutDay: workoutDay.dayNumber } : {}),
+        ...(workout.number !== undefined ? { workoutDay: workout.number } : {}),
       };
       await sessionStorage.save(session);
     }
     setSessions(prev => ({ ...prev, [sessionKey]: session! }));
 
     const earlierSessions = await sessionStorage.getByDateRange('0000-00-00', date);
-    const all = activities[programId] || [];
-
     setCurrentSession({
       program,
-      // The day's plan plus exercises this session added (#65)
-      activities: withLoggedActivities(activitiesForDay(all, workoutDay), session, all),
+      // The workout's plan plus exercises this session added (#65)
+      activities: withLoggedActivities(workout.activities, session, activities[programId] || []),
       session,
       lastNextNote: lastNextNote(earlierSessions, programId, date),
     });
@@ -251,6 +257,17 @@ export default function App() {
         : [...stored, activity];
       await activityStorage.saveAll(programId, updated);
       setActivities(prev => ({ ...prev, [programId]: updated }));
+
+      // One that joins the plan joins the workout it was added in
+      const program = programs.find(p => p.id === programId);
+      if (!activity.adhoc && program?.workouts) {
+        await handleUpdateProgram({
+          ...program,
+          workouts: program.workouts.map(w => (w.number === currentSession?.session.workoutDay
+            ? { ...w, activityIds: [...w.activityIds, activity.id] }
+            : w)),
+        });
+      }
     }
     setCurrentSession(prev => (prev && prev.program.id === programId && !prev.activities.some(a => a.id === activity.id)
       ? { ...prev, activities: [...prev.activities, activity] }
@@ -265,7 +282,7 @@ export default function App() {
     await sessionStorage.save(ended);
     setSessions(prev => ({ ...prev, [`${date}:${programId}`]: ended }));
 
-    // A GZCLP day that logged something counts as done for the rotation
+    // A workout that logged something counts as done for the rotation
     const program = programs.find(p => p.id === programId);
     if (program && ended.workoutDay !== undefined && ended.activities.some(hasResult)) {
       const updated = { ...program, lastWorkoutDay: ended.workoutDay };
@@ -289,7 +306,7 @@ export default function App() {
     const sessionKey = `${session.date}:${session.programId}`;
     setSessions({ ...sessions, [sessionKey]: session });
 
-    // Advance the GZCLP rotation past the day just finished
+    // Advance the rotation past the workout just finished
     const program = programs.find(p => p.id === session.programId);
     if (program && session.workoutDay !== undefined) {
       const updated = { ...program, lastWorkoutDay: session.workoutDay };
@@ -314,12 +331,23 @@ export default function App() {
   if (view === 'create-program') {
     return (
       <CreateProgram
-        programs={programs}
-        existingActivities={activities}
-        onComplete={handleCreateProgram}
+        history={history}
+        onComplete={handleSaveProgram}
         onCancel={() => setView('home')}
         onSelectGZCLP={() => setView('gzclp-setup')}
         onSelectBallet={() => setView('ballet-setup')}
+      />
+    );
+  }
+
+  const editing = programs.find(p => p.id === editingId);
+  if (view === 'edit-program' && editing) {
+    return (
+      <EditProgram
+        program={editing}
+        history={history}
+        onSave={handleSaveProgram}
+        onCancel={() => setView('programs')}
       />
     );
   }
@@ -328,7 +356,7 @@ export default function App() {
     return (
       <GZCLPSetup
         history={history}
-        onComplete={handleGZCLPComplete}
+        onComplete={handleSaveProgram}
         onCancel={() => setView('home')}
       />
     );
@@ -337,7 +365,7 @@ export default function App() {
   if (view === 'ballet-setup') {
     return (
       <BalletSetup
-        onComplete={handleCreateProgram}
+        onComplete={handleSaveProgram}
         onCancel={() => setView('home')}
       />
     );
@@ -450,7 +478,7 @@ export default function App() {
                 programs={programs}
                 activities={activities}
                 sessions={sessions}
-                gzclpDays={gzclpDays}
+                workouts={history.workouts}
                 onStartSession={handleStartSession}
                 onSkipSession={handleSkipSession}
                 onEndSession={handleEndSession}
@@ -465,7 +493,7 @@ export default function App() {
             programs={programs}
             activities={activities}
             onCreateProgram={() => setView('create-program')}
-            onSelectProgram={() => {}}
+            onSelectProgram={(program) => { setEditingId(program.id); setView('edit-program'); }}
             onDeleteProgram={handleDeleteProgram}
             onImportProgram={handleImportProgram}
             onUpdateProgram={handleUpdateProgram}

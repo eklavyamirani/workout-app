@@ -28,7 +28,7 @@ const SCHEDULE_LABELS: Record<string, string> = {
   weekly: 'Weekly',
   interval: 'Interval',
   flexible: 'Flexible',
-  rotation: 'Rotation',
+  rotation: 'Any day',
   once: 'Planned',
 };
 
@@ -46,6 +46,7 @@ export function ProgramList({
   const [isImporting, setIsImporting] = useState(false);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const activePrograms = programs.filter(p => p.isActive);
+  const archivedPrograms = programs.filter(p => !p.isActive);
 
   async function handleImport(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -153,7 +154,7 @@ export function ProgramList({
       ) : (
         <div className="space-y-3">
           {activePrograms.map((program) => {
-            const programActivities = activities[program.id] || [];
+            const programActivities = (activities[program.id] || []).filter(a => !a.adhoc);
             return (
               <div
                 key={program.id}
@@ -181,6 +182,7 @@ export function ProgramList({
                         </p>
                         {programActivities.length > 0 && (
                           <p className="text-sm text-gray-400 mt-1">
+                            {program.workouts && `${program.workouts.length} workouts · `}
                             {programActivities.length} {programActivities.length === 1 ? 'activity' : 'activities'}
                           </p>
                         )}
@@ -242,6 +244,26 @@ export function ProgramList({
             );
           })}
         </div>
+      )}
+
+      {archivedPrograms.length > 0 && (
+        <section aria-label="Archived programs" className="mt-6">
+          <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-2">Archived</h3>
+          <ul className="bg-white rounded-lg border border-gray-200 divide-y divide-gray-100">
+            {archivedPrograms.map(program => (
+              <li key={program.id} className="flex items-center justify-between gap-2 px-4 py-2">
+                <span className="min-w-0 truncate text-gray-600">{program.name}</span>
+                <button
+                  onClick={() => onUpdateProgram({ ...program, isActive: true })}
+                  aria-label={`Restore ${program.name}`}
+                  className="px-3 py-1.5 text-sm text-blue-600 hover:bg-blue-50 rounded-lg"
+                >
+                  Restore
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </div>
   );

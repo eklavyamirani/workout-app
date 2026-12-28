@@ -6,7 +6,8 @@ This application is a workout tracker that I want to use to track my workouts. M
 ```
 
 ## Features
-- Multiple program types: GZCLP weightlifting, ballet, skill practice, cardio, custom
+- Multiple program types: weightlifting (with a GZCLP template), ballet, skill practice, cardio, custom
+- Programs with several workouts that take turns, on set days or whenever you train
 - Track weights, sets, reps, durations, and ballet routines
 - Rolling calendar with upcoming sessions
 - Cross-device sync with user accounts (optional)

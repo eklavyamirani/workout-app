@@ -1,6 +1,6 @@
 # 0029 — The same exercise across programs: pick it, and its notes and sets carry over
 
-- Date: 2026-12-27 · Status: agent-decided
+- Date: 2026-12-27 · Status: agent-decided; "Notes and prefill" superseded-by 0030
 - Decided by: Claude Code session, from an owner report and issue #15 · Affects: `src/utils/exerciseCatalog.ts`, `src/utils/exerciseHistory.ts`, `src/components/ExercisePicker.tsx`, `src/components/SessionView.tsx`, `src/components/CreateProgram.tsx`, `src/App.tsx`, `e2e/exercise-identity.spec.ts`
 - Reversibility: easy. No new fields, no stored data rewritten, no server change.
 

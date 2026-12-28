@@ -1,14 +1,18 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ArrowLeft, Play, Pause, Check, Plus, Minus, BookOpen, Pencil, Video, X, Trash2, SkipForward, Undo2, ListPlus } from 'lucide-react';
-import type { Program, Activity, Session, ActivityLog, SetLog, RoutineEntry, BalletSection, TrackingType } from '../types';
-import { GZCLP_CONFIGS } from '../types';
+import type { Program, Activity, Session, ActivityLog, SetLog, Exercise, RoutineEntry, BalletSection, TrackingType } from '../types';
 import { BalletGlossary } from './BalletGlossary';
 import { RoutineBuilder } from './RoutineBuilder';
 import { ExerciseReferencePopover } from './ExerciseReferencePopover';
 import { ExercisePicker } from './ExercisePicker';
+import { ExerciseCues } from './ExerciseCues';
+import { PastNotes } from './PastNotes';
 import { getBaseExerciseId } from '../utils/exerciseId';
 import { activityFrom, buildCatalog, exerciseKey, isSameExercise, searchExercises } from '../utils/exerciseCatalog';
 import { sanitizeWeightInput, parseWeight, formatWeight, formatSetWeight } from '../utils/weight';
+import { findExercise } from '../utils/exercises';
+import { pastLogs, suggestSet, type History } from '../utils/exerciseHistory';
+import { shortDate } from '../utils/date';
 import { logger } from '../utils/logger';
 import { workoutEnd, durationMinutes, hasResult } from '../utils/session';
 
@@ -16,18 +20,14 @@ interface SessionViewProps {
   program: Program;
   activities: Activity[];
   session: Session;
-  // Every program and its activities, for adding an exercise mid-workout (#65)
-  programs?: Program[];
-  allActivities?: Record<string, Activity[]>;
+  // Everything logged so far, and the exercises to add mid-workout (#65)
+  history: History;
   // The latest earlier session's note for this one (practiceNext)
   lastNextNote?: { date: string; notes: string };
-  // Sets last logged for each activity's exercise, keyed by activity id
-  previousSets?: Record<string, SetLog[]>;
-  // The last notes on each activity's exercise (#67)
-  previousNotes?: Record<string, { date: string; notes: string }>;
   onUpdateSession: (session: Session) => void;
   onComplete: (session: Session) => void;
   onUpdateActivities?: (activities: Activity[]) => void;
+  onSaveExercise: (exercise: Exercise) => void;
   // Adds an exercise to this workout; store saves it with the program (#65)
   onAddActivity?: (activity: Activity, store: boolean) => void;
   // Takes an added exercise with nothing logged back out of this workout
@@ -52,10 +52,6 @@ function defaultTrackingType(program: Program): TrackingType {
     default:
       return 'completion';
   }
-}
-
-function shortDate(date: string): string {
-  return new Date(`${date}T00:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
 function formatDuration(seconds: number): string {
@@ -121,14 +117,12 @@ export function SessionView({
   program,
   activities,
   session,
-  programs = [],
-  allActivities = {},
+  history,
   lastNextNote,
-  previousSets,
-  previousNotes,
   onUpdateSession,
   onComplete,
   onUpdateActivities,
+  onSaveExercise,
   onAddActivity,
   onRemoveActivity,
   onCancel,
@@ -179,16 +173,19 @@ export function SessionView({
   const currentActivity = activities[currentActivityIndex];
   const currentLog = session.activities.find(a => a.activityId === currentActivity?.id);
 
-  // Opening an exercise fills weight and reps from its own last set: this session's,
-  // else the exercise's last logged ones, else the starting weight and tier reps. Never from
-  // the exercise shown before.
+  // The exercise's earlier logs, from every program that has it
+  const past = currentActivity ? pastLogs(currentActivity, history, session.date) : [];
+  const suggested = currentActivity && suggestSet(currentActivity, past, program);
+  const exercise = isBallet || !currentActivity ? undefined : findExercise(history.exercises, currentActivity);
+
+  // Opening an exercise fills weight and reps from its last set in this session, else as
+  // suggestSet says. Never from the exercise shown before.
   useEffect(() => {
     if (!currentActivity || currentActivity.trackingType !== 'sets-reps-weight') return;
     const loggedNow = sessionRef.current.activities.find(a => a.activityId === currentActivity.id)?.sets;
-    const source = loggedNow?.length ? loggedNow : previousSets?.[currentActivity.id];
-    const last = source?.[source.length - 1];
-    setWeightText(formatWeight(last?.weight ?? currentActivity.startingWeight ?? 0));
-    setCurrentReps(last?.reps ?? (currentActivity.tier ? GZCLP_CONFIGS[currentActivity.tier].reps : 0));
+    const { weight, reps } = loggedNow?.[loggedNow.length - 1] ?? suggested!;
+    setWeightText(formatWeight(weight));
+    setCurrentReps(reps);
   }, [currentActivity?.id]);
 
   // Fold the note drafts into a session, so every save carries them
@@ -323,12 +320,14 @@ export function SessionView({
   // Opens the added exercise once the parent passes it in
   const [openOnArrival, setOpenOnArrival] = useState<string | null>(null);
   const isGzclp = program.type === 'gzclp';
-  const programActivities = allActivities[program.id] ?? [];
-  const addable = programActivities.filter(a => !activities.some(x => x.id === a.id));
+  const programActivities = history.activities[program.id] ?? [];
+  // A GZCLP lift has a slot per tier: offered once, and not if today has it in a tier
+  const addable = programActivities.filter((a, i) => !activities.some(x => x.id === a.id)
+    && !(a.tier && [...activities, ...programActivities.slice(0, i)].some(x => isSameExercise(x, a))));
   // The user's exercises from other programs, then the library's for lifting programs
   const catalog = buildCatalog(
-    programs.filter(p => p.id !== program.id),
-    allActivities,
+    history.programs.filter(p => p.id !== program.id),
+    history.activities,
     defaultTrackingType(program) === 'sets-reps-weight',
   ).filter(e => ![...programActivities, ...activities].some(a => isSameExercise(a, e.exercise)));
   const suggestions = searchExercises(
@@ -850,6 +849,14 @@ export function SessionView({
               </div>
             )}
 
+            {exercise && (
+              <ExerciseCues
+                key={currentActivity.id}
+                cues={exercise.cues}
+                onSave={(cues) => onSaveExercise({ ...exercise, cues: cues || undefined })}
+              />
+            )}
+
             {/* The exercise's plan (e.g. a workout Claude planned: sets, reps, weight) */}
             {!isBallet && currentActivity.description && (
               <div className="mb-4 p-3 bg-blue-50 rounded-lg border border-blue-100">
@@ -980,6 +987,14 @@ export function SessionView({
                     </div>
                   </div>
 
+                  {suggested?.from && !currentLog?.sets?.length && (
+                    <p className="text-xs text-gray-500">
+                      Last: {formatSetWeight(suggested.from.set.weight)} × {suggested.from.set.reps}
+                      {' · '}{shortDate(suggested.from.session.date)}
+                      {suggested.from.programName && ` · ${suggested.from.programName}`}
+                    </p>
+                  )}
+
                   <button
                     onClick={logSet}
                     disabled={currentReps <= 0}
@@ -1003,15 +1018,7 @@ export function SessionView({
 
             {/* Notes for this activity in this session (#34); last time's notes above (#67) */}
             <div className="mt-6">
-              {previousNotes?.[currentActivity.id] && (
-                <div role="note" aria-label="Last time" className="mb-3 p-3 bg-amber-50 border border-amber-200 rounded-lg">
-                  <h3 className="text-xs font-semibold text-amber-900 uppercase tracking-wide mb-1">
-                    Last time
-                    <span className="font-normal normal-case tracking-normal"> · {shortDate(previousNotes[currentActivity.id].date)}</span>
-                  </h3>
-                  <p className="text-sm text-amber-900 whitespace-pre-wrap">{previousNotes[currentActivity.id].notes}</p>
-                </div>
-              )}
+              <PastNotes key={currentActivity.id} past={past} date={session.date} />
               <label
                 htmlFor="activity-notes"
                 className="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1"

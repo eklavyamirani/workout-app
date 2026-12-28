@@ -51,6 +51,11 @@ BEGIN
       FROM jsonb_array_elements(value) WITH ORDINALITY AS act(a, ord))
     WHERE user_id = uid AND key LIKE 'activities:%' AND jsonb_typeof(value) = 'array';
 
+    -- exercises:{id} -> Exercise
+    UPDATE user_data
+    SET value = value - 'cues'
+    WHERE user_id = uid AND key LIKE 'exercises:%' AND jsonb_typeof(value) = 'object';
+
     -- references:{exerciseId} -> ExerciseReference
     UPDATE user_data
     SET value = (value - 'note') || '{"youtubeLinks": []}'::jsonb

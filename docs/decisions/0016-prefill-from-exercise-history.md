@@ -1,6 +1,6 @@
 # 0016 — Prefill weight and reps from the exercise's own last set
 
-- Date: 2026-11-02 · Status: agent-decided
+- Date: 2026-11-02 · Status: superseded-by 0030 (rule 1 stays)
 - Decided by: Claude Code session (owner request: switching exercises carried the previous exercise's weight) · Affects: `src/utils/history.ts`, `src/App.tsx`, `src/components/SessionView.tsx`
 - Reversibility: easy.
 

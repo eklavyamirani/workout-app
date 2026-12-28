@@ -1,10 +1,15 @@
 import React, { useState } from 'react';
 import { ArrowLeft, Check, Plus, X } from 'lucide-react';
 import type { Program, Activity, GZCLPTier, GZCLPWorkoutDay, DEFAULT_GZCLP_EXERCISES } from '../types';
-import { DEFAULT_GZCLP_EXERCISES as EXERCISES } from '../types';
-import { sanitizeWeightInput, parseWeight } from '../utils/weight';
+import { DEFAULT_GZCLP_EXERCISES as EXERCISES, GZCLP_CONFIGS } from '../types';
+import { sanitizeWeightInput, parseWeight, formatWeight, formatSetWeight } from '../utils/weight';
+import { activityFrom } from '../utils/exerciseCatalog';
+import { pastLogs, suggestSet, type History } from '../utils/exerciseHistory';
+import { shortDate } from '../utils/date';
 
 interface GZCLPSetupProps {
+  // Earlier workouts, to suggest starting weights from
+  history: History;
   onComplete: (program: Program, activities: Activity[], workoutDays: GZCLPWorkoutDay[]) => void;
   onCancel: () => void;
 }
@@ -16,7 +21,7 @@ const DEFAULT_WORKOUT_DAYS: Omit<GZCLPWorkoutDay, 't1ExerciseId' | 't2ExerciseId
   { dayNumber: 4, name: 'Day 4 - OHP Focus' },
 ];
 
-export function GZCLPSetup({ onComplete, onCancel }: GZCLPSetupProps) {
+export function GZCLPSetup({ history, onComplete, onCancel }: GZCLPSetupProps) {
   const [step, setStep] = useState(1);
   const [programName, setProgramName] = useState('GZCLP Program');
   const [currentDay, setCurrentDay] = useState(1);
@@ -26,7 +31,7 @@ export function GZCLPSetup({ onComplete, onCancel }: GZCLPSetupProps) {
     3: { dayNumber: 3, name: 'Day 3 - Deadlift Focus', t1ExerciseId: 'deadlift', t2ExerciseId: 'ohp', t3ExerciseIds: ['leg_curl'] },
     4: { dayNumber: 4, name: 'Day 4 - OHP Focus', t1ExerciseId: 'ohp', t2ExerciseId: 'front_squat', t3ExerciseIds: ['tricep_pushdown'] },
   });
-  // Typed text per exercise id, so decimals like "22.5" can be entered (#17)
+  // Typed text per slot, so decimals like "22.5" can be entered (#17)
   const [startingWeights, setStartingWeights] = useState<Record<string, string>>({});
   const [customExercises, setCustomExercises] = useState<Omit<Activity, 'programId'>[]>([]);
   const [showAddExercise, setShowAddExercise] = useState(false);
@@ -37,13 +42,30 @@ export function GZCLPSetup({ onComplete, onCancel }: GZCLPSetupProps) {
   const t2Exercises = allExercises.filter(e => e.tier === 'T2');
   const t3Exercises = allExercises.filter(e => e.tier === 'T3');
 
-  // Get all unique exercise IDs used across all days
-  const usedExerciseIds = new Set<string>();
+  // One slot per exercise and tier used: a lift that is T1 one day and T2 another has two,
+  // each with its own weight
+  const slots = new Map<string, { exercise: Omit<Activity, 'programId'>; tier: GZCLPTier }>();
+  const slotKey = (tier: GZCLPTier, exerciseId: string) => `${tier}:${exerciseId}`;
+  function addSlot(tier: GZCLPTier, exerciseId?: string) {
+    const exercise = allExercises.find(e => e.id === exerciseId);
+    if (exercise) slots.set(slotKey(tier, exercise.id), { exercise, tier });
+  }
   Object.values(workoutDays).forEach(day => {
-    if (day.t1ExerciseId) usedExerciseIds.add(day.t1ExerciseId);
-    if (day.t2ExerciseId) usedExerciseIds.add(day.t2ExerciseId);
-    day.t3ExerciseIds?.forEach(id => usedExerciseIds.add(id));
+    addSlot('T1', day.t1ExerciseId);
+    addSlot('T2', day.t2ExerciseId);
+    day.t3ExerciseIds?.forEach(id => addSlot('T3', id));
   });
+
+  // The weight last lifted in the tier's rep range, in any program
+  function suggestionFor(exercise: Omit<Activity, 'programId'>, tier: GZCLPTier) {
+    return suggestSet({ tier }, pastLogs({ ...exercise, programId: '' }, history)).from;
+  }
+
+  function weightText(key: string): string {
+    const slot = slots.get(key)!;
+    const from = suggestionFor(slot.exercise, slot.tier);
+    return startingWeights[key] ?? (from ? formatWeight(from.set.weight) : '');
+  }
 
   function selectExercise(dayNum: number, tier: GZCLPTier, exerciseId: string) {
     setWorkoutDays(prev => {
@@ -96,26 +118,22 @@ export function GZCLPSetup({ onComplete, onCancel }: GZCLPSetupProps) {
       lastWorkoutDay: 0,
     };
 
-    // Create activities from used exercises
+    // One activity per slot; the days point to them
     const activities: Activity[] = [];
-    usedExerciseIds.forEach(exId => {
-      const exercise = allExercises.find(e => e.id === exId);
-      if (exercise) {
-        activities.push({
-          ...exercise,
-          id: `${programId}_${exercise.id}`,
-          programId,
-          startingWeight: parseWeight(startingWeights[exId] ?? ''),
-        });
-      }
+    const activityIds = new Map<string, string>();
+    slots.forEach(({ exercise, tier }, key) => {
+      const activity = { ...activityFrom(exercise, programId), tier, startingWeight: parseWeight(weightText(key)) };
+      activities.push(activity);
+      activityIds.set(key, activity.id);
     });
+    const activityId = (tier: GZCLPTier, exerciseId: string) => activityIds.get(slotKey(tier, exerciseId))!;
 
     const finalWorkoutDays: GZCLPWorkoutDay[] = Object.values(workoutDays).map(day => ({
       dayNumber: day.dayNumber!,
       name: day.name!,
-      t1ExerciseId: `${programId}_${day.t1ExerciseId}`,
-      t2ExerciseId: `${programId}_${day.t2ExerciseId}`,
-      t3ExerciseIds: (day.t3ExerciseIds || []).map(id => `${programId}_${id}`),
+      t1ExerciseId: activityId('T1', day.t1ExerciseId!),
+      t2ExerciseId: activityId('T2', day.t2ExerciseId!),
+      t3ExerciseIds: (day.t3ExerciseIds || []).map(id => activityId('T3', id)),
     }));
 
     onComplete(program, activities, finalWorkoutDays);
@@ -128,7 +146,7 @@ export function GZCLPSetup({ onComplete, onCancel }: GZCLPSetupProps) {
     return day?.t1ExerciseId && day?.t2ExerciseId && (day?.t3ExerciseIds?.length || 0) > 0;
   });
   // 0 is a valid entry: a bodyweight exercise such as calf raises
-  const allWeightsSet = Array.from(usedExerciseIds).every(id => /\d/.test(startingWeights[id] ?? ''));
+  const allWeightsSet = Array.from(slots.keys()).every(key => /\d/.test(weightText(key)));
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -320,25 +338,30 @@ export function GZCLPSetup({ onComplete, onCancel }: GZCLPSetupProps) {
             </p>
 
             <div className="space-y-3">
-              {Array.from(usedExerciseIds).map(exId => {
-                const exercise = allExercises.find(e => e.id === exId);
-                if (!exercise) return null;
-                const config = exercise.tier === 'T1' ? '5×3' : exercise.tier === 'T2' ? '3×10' : '3×15';
+              {Array.from(slots, ([key, { exercise, tier }]) => {
+                const { sets, reps } = GZCLP_CONFIGS[tier];
+                const from = suggestionFor(exercise, tier);
                 return (
-                  <div key={exId} className="flex items-center gap-4 p-3 bg-white rounded-lg border border-gray-200">
+                  <div key={key} className="flex items-center gap-4 p-3 bg-white rounded-lg border border-gray-200">
                     <div className="flex-1">
                       <div className="font-medium">{exercise.name}</div>
-                      <div className="text-xs text-gray-500">{exercise.tier} ({config})</div>
+                      <div className="text-xs text-gray-500">{tier} ({sets}×{reps})</div>
+                      {from && (
+                        <div className="text-xs text-gray-500">
+                          Last: {formatSetWeight(from.set.weight)} × {from.set.reps} · {shortDate(from.session.date)}
+                          {from.programName && ` · ${from.programName}`}
+                        </div>
+                      )}
                     </div>
                     <div className="flex items-center gap-2">
                       <input
                         type="text"
                         inputMode="decimal"
-                        aria-label={`${exercise.name} starting weight`}
-                        value={startingWeights[exId] ?? ''}
+                        aria-label={`${exercise.name} ${tier} starting weight`}
+                        value={weightText(key)}
                         onChange={(e) => {
                           const text = sanitizeWeightInput(e.target.value);
-                          if (text !== null) setStartingWeights({ ...startingWeights, [exId]: text });
+                          if (text !== null) setStartingWeights({ ...startingWeights, [key]: text });
                         }}
                         placeholder="0"
                         className="w-20 p-2 border border-gray-300 rounded text-center"

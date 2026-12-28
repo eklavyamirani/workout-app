@@ -22,7 +22,7 @@ sequentially, never renumber.
 | [0013](0013-require-ci-on-main.md) | 2026-11-01 | Ruleset on `main` requires the `Test and build OCI layouts` check (Actions only, admin bypass) so PRs can auto-merge | agent-decided (owner approved) |
 | [0014](0014-local-session-dates.md) | 2026-11-02 | Session dates are local dates; Start never replaces a stored session (lost in-progress workout) | agent-decided |
 | [0015](0015-workout-details-and-past-workouts.md) | 2026-11-02 | View finished workouts: logged results in the workout dialog, 30-day past workouts list | agent-decided |
-| [0016](0016-prefill-from-exercise-history.md) | 2026-11-02 | Weight/reps prefill from the exercise's last set (this session, else last session) | agent-decided |
+| [0016](0016-prefill-from-exercise-history.md) | 2026-11-02 | Weight/reps prefill from the exercise's last set (this session, else last session) | superseded-by 0030 |
 | [0017](0017-load-all-sessions-continue-past.md) | 2026-11-02 | Load all sessions (views filter); Continue unfinished workouts from earlier days | owner-approved |
 | [0018](0018-postgrest-preview-layout.md) | 2026-11-04 | PostgREST layout of the sync API (`db/`), for previews labelled `preview:postgrest`; `syncApi` runtime config | owner-approved |
 | [0019](0019-skip-exercise-adhoc-stop-schedule.md) | 2026-11-06 | Skip an exercise; New workout starts any program today; Flexible no longer recurs; Stop/Resume schedule (`schedule.until`) (#43) | agent-decided |
@@ -35,6 +35,7 @@ sequentially, never renumber.
 | [0027](0027-mcp-server-for-claude.md) | 2026-12-10 | MCP server at `/api/mcp` for Claude: Pocket ID CIMD sign-in, audience = MCP URL, `platform-admins` via userinfo; read the log, `plan_workout` adds a one-off (`schedule.mode: 'once'`) program | agent-decided |
 | [0028](0028-mcp-edit-plans-end-workouts.md) | 2026-12-11 | MCP: `update_planned_workout` / `delete_planned_workout` (planned, not started); `end_workout` ends an in-progress workout or corrects a finished one's times; errors reach Claude; transient DB retry | agent-decided |
 | [0029](0029-same-exercise-across-programs.md) | 2026-12-27 | Same exercise across programs: matched by base id or normalized name when read; notes and prefill cross programs; add screens search existing exercises and the library (#15) | agent-decided |
+| [0030](0030-exercises-and-plans.md) | 2026-12-27 | Exercises are shared, programs only place them: weights by rep range from any program, notes list, cues; a GZCLP lift has a slot per tier. Next: plans of several workouts, exercise page, MCP | accepted (owner design review); step 1 built |
 
 ## Status (2026-10-24)
 

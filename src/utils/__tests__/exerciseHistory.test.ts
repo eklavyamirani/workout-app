@@ -1,79 +1,135 @@
 import { describe, it, expect } from 'vitest';
-import { earlierLogs } from '../exerciseHistory';
-import type { Activity, ActivityLog, Program, Session, SetLog } from '../../types';
+import { pastLogs, selectNotes, suggestSet, type History } from '../exerciseHistory';
+import { listExercises } from '../exercises';
+import type { Activity, ActivityLog, GZCLPWorkoutDay, Program, Session } from '../../types';
 
-const program = (id: string, type: Program['type'] = 'weightlifting'): Program => ({
-  id, name: id, type, schedule: { mode: 'flexible' }, isActive: true, createdAt: '',
+const program = (id: string, extra: Partial<Program> = {}): Program => ({
+  id, name: `Program ${id}`, type: 'weightlifting', schedule: { mode: 'flexible' }, isActive: true,
+  createdAt: '2026-11-01T00:00:00.000Z', ...extra,
 });
 const act = (programId: string, id: string, name: string, extra: Partial<Activity> = {}): Activity => ({
   id, name, programId, trackingType: 'sets-reps-weight', ...extra,
 });
-const set = (weight: number): SetLog => ({
-  id: `s${weight}`, setNumber: 1, weight, reps: 5, isWarmup: false, timestamp: '2026-01-01T00:00:00Z',
+const log = (activityId: string, sets: [number, number][], notes?: string): ActivityLog => ({
+  activityId, trackingType: 'sets-reps-weight', ...(notes ? { notes } : {}),
+  sets: sets.map(([weight, reps], i) => ({
+    id: `${i}`, setNumber: i + 1, weight, reps, isWarmup: false, timestamp: '2026-01-01T00:00:00Z',
+  })),
 });
-const log = (activityId: string, weight?: number, notes?: string): ActivityLog => ({
-  activityId, trackingType: 'sets-reps-weight', ...(weight ? { sets: [set(weight)] } : {}), ...(notes ? { notes } : {}),
+const session = (date: string, programId: string, activities: ActivityLog[], extra: Partial<Session> = {}): Session => ({
+  id: `${date}-${programId}`, programId, date, status: 'completed', startTime: `${date}T18:00:00.000Z`, activities, ...extra,
 });
-const session = (date: string, programId: string, activities: ActivityLog[], status: Session['status'] = 'completed'): Session => ({
-  id: `${date}-${programId}`, programId, date, status, activities,
+const history = (
+  programs: Program[], activities: Record<string, Activity[]>, sessions: Session[],
+  gzclpDays: Record<string, GZCLPWorkoutDay[]> = {},
+): History => ({ programs, activities, sessions, gzclpDays, exercises: listExercises(programs, activities, []) });
+
+const bench = act('p', 'bench1', 'Bench press');
+const other = act('q', 'bench2', 'Bench Press');
+const incline = act('q', 'incline', 'Incline bench press');
+const both = { p: [bench], q: [other, incline] };
+
+describe('pastLogs', () => {
+  it('reads the exercise in every program, newest first, before the date', () => {
+    const past = pastLogs(bench, history([program('p'), program('q')], both, [
+      session('2026-11-10', 'p', [log('bench1', [[135, 8]])]),
+      session('2026-11-15', 'q', [log('bench2', [[140, 8]]), log('incline', [[95, 8]])]),
+      session('2026-11-16', 'q', [log('bench2', [[1, 1]])], { status: 'skipped' }),
+      session('2026-11-20', 'p', [log('bench1', [[150, 8]])]),
+    ]), '2026-11-20');
+    expect(past.map(p => [p.session.date, p.programName])).toEqual([
+      ['2026-11-15', 'Program q'], ['2026-11-10', 'Program p'],
+    ]);
+  });
+
+  it('keeps ballet routines to their own program', () => {
+    const barre = act('p', 'routine_1', 'Barre');
+    const past = pastLogs(barre, history([program('p', { type: 'ballet' }), program('q')],
+      { p: [barre], q: [act('q', 'x', 'Barre')] },
+      [session('2026-11-15', 'q', [log('x', [])]), session('2026-11-14', 'p', [log('routine_1', [])])]));
+    expect(past.map(p => p.session.programId)).toEqual(['p']);
+  });
 });
 
-const squat = act('p', 'squat1', 'Squats');
-const activities = { p: [squat], other: [act('other', 'squat2', 'Squat'), act('other', 'front', 'Front squat')] };
+describe('suggestSet', () => {
+  const p = program('p');
+  const suggest = (activity: Activity, sessions: Session[], owner = p) => {
+    const { weight, reps } = suggestSet(activity,
+      pastLogs(activity, history([owner, program('q')], { ...both, p: [activity] }, sessions), '2026-12-31'), owner);
+    return [weight, reps];
+  };
+  const mixed = session('2026-11-07', 'q', [log('bench2', [[135, 10], [155, 5], [155, 4]])]);
 
-describe('earlierLogs', () => {
-  it('takes sets and notes each from the latest earlier session that has them', () => {
-    const result = earlierLogs([squat], program('p'), '2026-11-20', [
-      session('2026-11-10', 'p', [log('squat1', 100, 'knees out')]),
-      session('2026-11-15', 'p', [log('squat1', 105, '  ')]),
-      session('2026-11-18', 'p', [log('squat1', 110, 'skipped')], 'skipped'),
-      session('2026-11-20', 'p', [log('squat1', 120, 'today')]),
-    ], activities);
-    expect(result.previousSets.squat1[0].weight).toBe(105);
-    expect(result.previousNotes.squat1).toEqual({ date: '2026-11-10', notes: 'knees out' });
+  it('takes the last set of any reps without a target', () => {
+    expect(suggest(bench, [mixed])).toEqual([155, 4]);
   });
 
-  it('reads the same exercise in other programs, not similar ones', () => {
-    const result = earlierLogs([squat], program('p'), '2026-11-20', [
-      session('2026-11-10', 'p', [log('squat1', 100, 'old')]),
-      session('2026-11-15', 'other', [log('squat2', 140, 'brace')]),
-      session('2026-11-16', 'other', [log('front', 60, 'elbows up')]),
-    ], activities);
-    expect(result.previousSets.squat1[0].weight).toBe(140);
-    expect(result.previousNotes.squat1).toEqual({ date: '2026-11-15', notes: 'brace' });
+  it('takes the last set in the target rep range, set by set', () => {
+    expect(suggest({ ...bench, tier: 'T1' }, [mixed])).toEqual([155, 3]);
+    expect(suggest({ ...bench, tier: 'T2' }, [mixed])).toEqual([135, 10]);
+    expect(suggest({ ...bench, tier: 'T3' }, [mixed])).toEqual([0, 15]);
   });
 
-  it('prefers this program on the same date', () => {
-    const result = earlierLogs([squat], program('p'), '2026-11-20', [
-      session('2026-11-15', 'other', [log('squat2', 140)]),
-      session('2026-11-15', 'p', [log('squat1', 100)]),
-    ], activities);
-    expect(result.previousSets.squat1[0].weight).toBe(100);
+  it('holds a starting weight until the range is logged after the program was created', () => {
+    const activity: Activity = { ...bench, tier: 'T2', startingWeight: 115 };
+    const created = program('p', { createdAt: '2026-11-08T12:00:00.000Z' });
+    expect(suggest(activity, [mixed], created)).toEqual([115, 10]);
+    const light = session('2026-11-09', 'q', [log('bench2', [[120, 8]])]);
+    expect(suggest(activity, [mixed, light], created)).toEqual([120, 10]);
   });
 
-  it('keeps a prescribed weight: only notes come from other programs', () => {
-    for (const extra of [{ startingWeight: 195 }, { tier: 'T2' as const }]) {
-      const result = earlierLogs([{ ...squat, ...extra }], program('p'), '2026-11-20', [
-        session('2026-11-15', 'other', [log('squat2', 140, 'brace')]),
-      ], activities);
-      expect(result.previousSets).toEqual({});
-      expect(result.previousNotes.squat1.notes).toBe('brace');
-    }
+  it('keeps the weight of a workout planned for one day', () => {
+    const once = program('p', { schedule: { mode: 'once', date: '2026-12-31' } });
+    expect(suggest({ ...bench, startingWeight: 195 }, [mixed], once)).toEqual([195, 0]);
+    // No planned weight: from history
+    expect(suggest(bench, [mixed], once)).toEqual([155, 4]);
   });
 
-  it('recognises a planned copy of a deleted program by its id', () => {
-    const planned = act('p', 'activity_1_1797_ab12cd', 'Squats');
-    const result = earlierLogs([planned], program('p'), '2026-11-20', [
-      session('2026-11-15', 'gone', [log('activity_1', 140)]),
-    ], { p: [planned] });
-    expect(result.previousSets[planned.id][0].weight).toBe(140);
+  it('counts an AMRAP set for its tier', () => {
+    const t1 = act('q', 'bench_1_a', 'Bench press', { tier: 'T1' });
+    const t2 = act('q', 'bench_1_b', 'Bench press', { tier: 'T2' });
+    const h = history([program('q')], { q: [t1, t2] }, [
+      session('2026-11-10', 'q', [log('bench_1_b', [[115, 10], [115, 14]])]),
+      session('2026-11-12', 'q', [log('bench_1_a', [[155, 3], [155, 8]])]),
+    ]);
+    expect(suggestSet(t2, pastLogs(t2, h)).weight).toBe(115);
+    expect(suggestSet(t1, pastLogs(t1, h)).weight).toBe(155);
   });
 
-  it('leaves ballet routines to their own program', () => {
-    const barre = act('p', 'r1', 'Barre', { trackingType: 'completion' });
-    const result = earlierLogs([barre], program('p', 'ballet'), '2026-11-20', [
-      session('2026-11-15', 'other', [log('r2', undefined, 'other combination')]),
-    ], { p: [barre], other: [act('other', 'r2', 'Barre')] });
-    expect(result.previousNotes).toEqual({});
+  it('knows the tier of a GZCLP program made with one activity for both tiers', () => {
+    const lift = act('g', 'program_1_bench', 'Bench Press', { tier: 'T1', startingWeight: 100 });
+    const days: GZCLPWorkoutDay[] = [
+      { dayNumber: 1, name: '', t1ExerciseId: 'x', t2ExerciseId: lift.id, t3ExerciseIds: [] },
+      { dayNumber: 2, name: '', t1ExerciseId: lift.id, t2ExerciseId: 'x', t3ExerciseIds: [] },
+    ];
+    const g = program('g', { type: 'gzclp' });
+    const h = history([g], { g: [lift] }, [
+      session('2026-11-10', 'g', [log(lift.id, [[115, 10], [115, 14]])], { workoutDay: 1 }),
+      session('2026-11-12', 'g', [log(lift.id, [[155, 3], [155, 8]])], { workoutDay: 2 }),
+    ], { g: days });
+    expect(suggestSet({ ...lift, tier: 'T2' }, pastLogs(lift, h), g)).toMatchObject({ weight: 115, reps: 10 });
+    expect(suggestSet({ ...lift, tier: 'T1' }, pastLogs(lift, h), g)).toMatchObject({ weight: 155, reps: 3 });
+  });
+});
+
+describe('selectNotes', () => {
+  const past = pastLogs(bench, history([program('p')], { p: [bench] }, [
+    session('2026-11-01', 'p', [log('bench1', [], 'one')]),
+    session('2026-11-10', 'p', [log('bench1', [], 'two')]),
+    session('2026-11-15', 'p', [log('bench1', [], '  ')]),
+    session('2026-11-20', 'p', [log('bench1', [], 'three')]),
+  ]));
+  const show = (view: Parameters<typeof selectNotes>[1]) => selectNotes(past, view, '2026-11-21').map(p => p.log.notes);
+
+  it('shows the latest notes', () => {
+    expect(show({ show: 'latest', count: 1 })).toEqual(['three']);
+    expect(show({ show: 'latest', count: 6 })).toEqual(['three', 'two', 'one']);
+  });
+  it('counts workouts with the exercise, with or without a note', () => {
+    expect(show({ show: 'workouts', count: 3 })).toEqual(['three', 'two']);
+  });
+  it('counts days back from the date', () => {
+    expect(show({ show: 'days', count: 11 })).toEqual(['three', 'two']);
+    expect(show({ show: 'days', count: 10 })).toEqual(['three']);
   });
 });

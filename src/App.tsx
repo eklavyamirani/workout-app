@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Dumbbell, Plus, Calendar, LogOut, LogIn } from 'lucide-react';
-import { storage, programStorage, activityStorage, sessionStorage } from './storage/adapter';
+import { storage, programStorage, activityStorage, sessionStorage, exerciseStorage } from './storage/adapter';
 import { isAuthenticated, isAnonymous, getEmailFromToken } from './storage/auth';
 import { logout, isOidcConfigured, login } from './storage/oidc';
 import { syncPull, initSyncListeners } from './storage/sync';
@@ -12,9 +12,11 @@ import { GZCLPSetup } from './components/GZCLPSetup';
 import { BalletSetup } from './components/BalletSetup';
 import { RollingCalendar } from './components/RollingCalendar';
 import { SessionView } from './components/SessionView';
-import type { Program, Activity, Session, GZCLPWorkoutDay } from './types';
+import type { Program, Activity, Session, Exercise, GZCLPWorkoutDay } from './types';
 import { gzclpDaysKey, workoutDayFor, activitiesForDay } from './utils/gzclp';
-import { earlierLogs, type EarlierLogs } from './utils/exerciseHistory';
+import { listExercises } from './utils/exercises';
+import { exerciseBaseId } from './utils/exerciseCatalog';
+import type { History } from './utils/exerciseHistory';
 import { withLoggedActivities, endSession, hasResult, lastNextNote } from './utils/session';
 
 type ViewType = 'loading' | 'home' | 'programs' | 'create-program' | 'gzclp-setup' | 'ballet-setup' | 'session';
@@ -31,9 +33,17 @@ export default function App() {
     activities: Activity[];
     session: Session;
     lastNextNote?: { date: string; notes: string };
-    // Sessions before this one, for the history of an exercise added later
-    earlierSessions: Session[];
-  } & EarlierLogs | null>(null);
+  } | null>(null);
+  // Stored exercises; the others are worked out from the activities
+  const [storedExercises, setStoredExercises] = useState<Exercise[]>([]);
+
+  const history: History = {
+    programs,
+    activities,
+    gzclpDays,
+    sessions: Object.values(sessions),
+    exercises: listExercises(programs, activities, storedExercises),
+  };
 
   useEffect(() => {
     loadData();
@@ -76,6 +86,7 @@ export default function App() {
     }
     setActivities(loadedActivities);
     setGzclpDays(loadedDays);
+    setStoredExercises(await exerciseStorage.getAll());
 
     // All sessions: the calendar decides which days to show, so a date range here can't
     // disagree with it and hide a session (as the UTC range did, #40)
@@ -100,7 +111,28 @@ export default function App() {
     setView('home');
   }
 
+  async function handleSaveExercise(exercise: Exercise) {
+    await exerciseStorage.save(exercise);
+    setStoredExercises(prev => [...prev.filter(e => e.id !== exercise.id), exercise]);
+  }
+
+  // The program's sessions stay, but only its activities say which exercises they were
+  // of: store those that are logged and not also known from another program
+  async function keepExercises(programId: string) {
+    const logged = new Set(history.sessions
+      .filter(s => s.programId === programId)
+      .flatMap(s => s.activities.map(log => exerciseBaseId(log.activityId))));
+    const elsewhere = new Set(programs
+      .filter(p => p.id !== programId)
+      .flatMap(p => (activities[p.id] || []).map(a => exerciseBaseId(a.id))));
+    const isLost = (id: string) => logged.has(id) && !elsewhere.has(id);
+    for (const exercise of history.exercises.filter(e => e.ids.some(isLost))) {
+      await handleSaveExercise(exercise);
+    }
+  }
+
   async function handleDeleteProgram(programId: string) {
+    await keepExercises(programId);
     await programStorage.delete(programId);
     if (gzclpDays[programId]) await storage.delete(gzclpDaysKey(programId));
     setPrograms(programs.filter(p => p.id !== programId));
@@ -172,20 +204,15 @@ export default function App() {
     }
     setSessions(prev => ({ ...prev, [sessionKey]: session! }));
 
-    // Earlier sessions, from storage: in-memory state holds only recent ones
     const earlierSessions = await sessionStorage.getByDateRange('0000-00-00', date);
     const all = activities[programId] || [];
 
-    // The day's plan plus exercises this session added (#65)
-    const sessionActivities = withLoggedActivities(activitiesForDay(all, workoutDay), session, all);
-
     setCurrentSession({
       program,
-      activities: sessionActivities,
+      // The day's plan plus exercises this session added (#65)
+      activities: withLoggedActivities(activitiesForDay(all, workoutDay), session, all),
       session,
       lastNextNote: lastNextNote(earlierSessions, programId, date),
-      earlierSessions,
-      ...earlierLogs(sessionActivities, program, date, earlierSessions, activities),
     });
     setView('session');
   }
@@ -225,16 +252,9 @@ export default function App() {
       await activityStorage.saveAll(programId, updated);
       setActivities(prev => ({ ...prev, [programId]: updated }));
     }
-    setCurrentSession(prev => {
-      if (!prev || prev.program.id !== programId || prev.activities.some(a => a.id === activity.id)) return prev;
-      const logs = earlierLogs([activity], prev.program, prev.session.date, prev.earlierSessions, activities);
-      return {
-        ...prev,
-        activities: [...prev.activities, activity],
-        previousSets: { ...prev.previousSets, ...logs.previousSets },
-        previousNotes: { ...prev.previousNotes, ...logs.previousNotes },
-      };
-    });
+    setCurrentSession(prev => (prev && prev.program.id === programId && !prev.activities.some(a => a.id === activity.id)
+      ? { ...prev, activities: [...prev.activities, activity] }
+      : prev));
   }
 
   // Ends an unfinished workout from an earlier day without finishing it (#66)
@@ -307,6 +327,7 @@ export default function App() {
   if (view === 'gzclp-setup') {
     return (
       <GZCLPSetup
+        history={history}
         onComplete={handleGZCLPComplete}
         onCancel={() => setView('home')}
       />
@@ -328,11 +349,9 @@ export default function App() {
         program={currentSession.program}
         activities={currentSession.activities}
         session={currentSession.session}
-        programs={programs}
-        allActivities={activities}
+        history={history}
         lastNextNote={currentSession.lastNextNote}
-        previousSets={currentSession.previousSets}
-        previousNotes={currentSession.previousNotes}
+        onSaveExercise={handleSaveExercise}
         onAddActivity={handleAddActivity}
         onRemoveActivity={(activityId) => setCurrentSession(prev => (prev
           ? { ...prev, activities: prev.activities.filter(x => x.id !== activityId) }

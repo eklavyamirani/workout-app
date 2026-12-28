@@ -387,6 +387,17 @@ export interface ExerciseReference {
   updatedAt: string;
 }
 
+// A movement, the same one in every program that has it (record 0030). An activity is its
+// slot in one program and links to it by base id, so ids holds the base id of every
+// activity of this exercise. Stored at exercises:{id} only once it holds something the
+// activities can't tell; see listExercises.
+export interface Exercise {
+  id: string;
+  name: string;
+  ids: string[];
+  cues?: string;  // shown whenever the exercise is done
+}
+
 // Program Export/Import
 export interface ProgramExport {
   version: 1;

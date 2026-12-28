@@ -111,6 +111,12 @@ proposes up to five changes per run; the owner approves, rejects or parks each o
 
 ## Testing
 
+### Unit Tests (Vitest)
+
+```bash
+npm run test:unit
+```
+
 ### E2E Tests (Playwright)
 End-to-end tests are written using Playwright and validate all major user flows.
 

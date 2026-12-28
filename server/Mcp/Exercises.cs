@@ -11,7 +11,7 @@ namespace server.Mcp;
 /// </summary>
 public sealed class Exercises
 {
-    public sealed record Exercise(string Name, HashSet<string> Ids, string? Cues);
+    public sealed record Exercise(string Id, string Name, HashSet<string> Ids, string? Cues);
 
     private static readonly Dictionary<string, string> WordAliases = new()
     {
@@ -25,7 +25,7 @@ public sealed class Exercises
     {
         foreach (var e in s.Exercises)
         {
-            _all.Add(new((string?)e["name"] ?? "",
+            _all.Add(new((string?)e["id"] ?? "", (string?)e["name"] ?? "",
                 (e["ids"] as JsonArray ?? new JsonArray()).Select(i => (string?)i ?? "").ToHashSet(), (string?)e["cues"]));
         }
         foreach (var programId in s.ProgramOrder.Concat(s.Activities.Keys.Except(s.ProgramOrder)))
@@ -36,7 +36,7 @@ public sealed class Exercises
             {
                 var (id, name) = (BaseId((string?)a["id"] ?? ""), (string?)a["name"] ?? "");
                 var known = Find(id, name);
-                if (known is null) _all.Add(new(name, [id], null));
+                if (known is null) _all.Add(new(id, name, [id], null));
                 else known.Ids.Add(id);
             }
         }
@@ -46,6 +46,9 @@ public sealed class Exercises
 
     public Exercise? ByName(string name) =>
         Key(name) is { Length: > 0 } key ? _all.Find(e => Key(e.Name) == key) : null;
+
+    /// <summary>The exercise an activity is a slot for (findExercise).</summary>
+    public Exercise? Of(JsonObject activity) => Find(BaseId((string?)activity["id"] ?? ""), (string?)activity["name"] ?? "");
 
     private Exercise? Find(string baseId, string name) => _all.Find(e => e.Ids.Contains(baseId)) ?? ByName(name);
 

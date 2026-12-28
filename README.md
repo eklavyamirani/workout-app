@@ -192,7 +192,8 @@ The E2E test suite covers:
 The API serves an MCP server at `https://workout.app.ekkylab.uk/api/mcp` (record 0027). Tools:
 `list_programs`, `get_recent_workouts`, `get_exercise_history`, `plan_workout` (adds a one-off
 workout to the calendar for you to start), `create_program` (a recurring program of workouts that
-take turns; record 0033), `update_planned_workout` / `delete_planned_workout`
+take turns; record 0033), `merge_exercises` (joins two names of one exercise; no undo; record 0034),
+`update_planned_workout` / `delete_planned_workout`
 (a planned workout not started yet; record 0028), `end_workout` (ends a workout left in progress,
 or corrects the start/end time of one closed late). Weights are in lbs.
 

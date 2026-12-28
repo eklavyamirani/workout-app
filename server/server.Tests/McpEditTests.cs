@@ -104,7 +104,7 @@ public class McpEditTests : IClassFixture<McpAppFactory>
         var tools = (await mcp.ListToolsAsync()).Select(t => t.Name).ToHashSet();
         Assert.Equal(new HashSet<string> { "list_programs", "get_recent_workouts", "get_exercise_history", "plan_workout",
             "create_program",
-            "update_planned_workout", "delete_planned_workout", "end_workout" }, tools);
+            "merge_exercises", "update_planned_workout", "delete_planned_workout", "end_workout" }, tools);
     }
 
     [Fact]
@@ -245,6 +245,52 @@ public class McpEditTests : IClassFixture<McpAppFactory>
         // Imported exercises are not taken for each other
         var dips = Json(await mcp.CallToolAsync("get_exercise_history", new Dictionary<string, object?> { ["exercise"] = "Dips" }));
         Assert.Equal(0, dips[0].GetProperty("sessions").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task MergeExercises_JoinsTwoNamesInEveryProgram()
+    {
+        const string sub = "merge";
+        var app = App(sub);
+        await Push(app,
+            ("programs:list", new[] { "a", "b" }),
+            ("programs:a", new { id = "a", name = "Arms", type = "weightlifting", schedule = new { mode = "flexible" }, isActive = true, createdAt = "" }),
+            ("programs:b", new { id = "b", name = "Upper", type = "weightlifting", schedule = new { mode = "flexible" }, isActive = true, createdAt = "" }),
+            ("activities:a", new[] { Lift("activity_1", "Bicep curls", "a") }),
+            ("activities:b", new[] { Lift("activity_2", "Dumbell bicep curl", "b"), Lift("activity_3", "Row", "b") }),
+            ("exercises:activity_1", new { id = "activity_1", name = "Bicep curls", ids = new[] { "activity_1" }, cues = "Slow down" }),
+            ("exercises:activity_2", new { id = "activity_2", name = "Dumbell bicep curl", ids = new[] { "activity_2" }, cues = "No swinging" }),
+            ("sessions:2026-11-01:a", Logged("s1", "a", "2026-11-01", "activity_1", 20)),
+            ("sessions:2026-11-02:b", Logged("s2", "b", "2026-11-02", "activity_2", 25)));
+        await using var mcp = await Mcp(sub);
+        Task<CallToolResult> Merge(string from, string into) => mcp.CallToolAsync("merge_exercises",
+            new Dictionary<string, object?> { ["from"] = from, ["into"] = into }).AsTask();
+
+        // Only exact exercises, and not while a workout may be open in the app
+        Assert.Contains("no exercise 'curl'", Text(await Merge("curl", "Bicep curls")));
+        Assert.Contains("already one exercise", Text(await Merge("bicep curl", "Bicep curls")));
+        var now = DateTime.UtcNow;
+        var today = now.ToString("yyyy-MM-dd");
+        await Push(app, ($"sessions:{today}:b", Session("b", today, "in-progress", now, null)));
+        Assert.Contains("open in the app", Text(await Merge("Bicep curls", "Dumbell bicep curl")));
+        await Push(app, ($"sessions:{today}:b", Session("b", today, "completed", now, null)));
+        Assert.Equal("Bicep curls", (await Pull(app))["activities:a"].Value[0].GetProperty("name").GetString());
+
+        var merged = Json(await Merge("Bicep curls", "Dumbell bicep curl"));
+        Assert.Equal(2, merged.GetProperty("workouts").GetInt32());
+        Assert.Equal(["Arms"], merged.GetProperty("renamedIn").EnumerateArray().Select(p => p.GetString()));
+
+        var rows = await Pull(app);
+        Assert.Equal("Dumbell bicep curl", rows["activities:a"].Value[0].GetProperty("name").GetString());
+        Assert.Equal(1, rows["activities:b"].Version);  // nothing to rename there
+        Assert.True(rows["exercises:activity_1"].Deleted);
+        var record = rows["exercises:activity_2"].Value;
+        Assert.Equal(["activity_2", "activity_1"], record.GetProperty("ids").EnumerateArray().Select(i => i.GetString()));
+        Assert.Equal("No swinging\nSlow down", record.GetProperty("cues").GetString());
+        Assert.Equal(1, rows["sessions:2026-11-01:a"].Version);
+
+        var history = Json(await mcp.CallToolAsync("get_exercise_history", new Dictionary<string, object?> { ["exercise"] = "Dumbell bicep curl" }));
+        Assert.Equal(2, Assert.Single(history.EnumerateArray()).GetProperty("sessions").GetArrayLength());
     }
 
     [Fact]

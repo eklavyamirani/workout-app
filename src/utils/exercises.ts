@@ -32,3 +32,28 @@ export function listExercises(
   }
   return exercises;
 }
+
+// Gives an exercise its name in every program; with another one, makes the two one exercise.
+// Returns the record to store and the activity lists that changed. Logs refer to activities
+// by id, so past workouts follow along.
+export function renameExercise(
+  exercise: Exercise,
+  other: Exercise | undefined,
+  exercises: Exercise[],
+  activities: Record<string, Activity[]>,
+): { exercise: Exercise; activities: Record<string, Activity[]> } {
+  const isRenamed = (a: Activity) => {
+    const id = findExercise(exercises, a)?.id;
+    return id !== undefined && (id === exercise.id || id === other?.id) && a.name !== exercise.name;
+  };
+  return {
+    exercise: {
+      ...exercise,
+      ids: [...new Set([...exercise.ids, ...(other?.ids ?? [])])],
+      cues: [exercise.cues, other?.cues].filter(Boolean).join('\n') || undefined,
+    },
+    activities: Object.fromEntries(Object.entries(activities)
+      .filter(([, list]) => list.some(isRenamed))
+      .map(([programId, list]) => [programId, list.map(a => (isRenamed(a) ? { ...a, name: exercise.name } : a))])),
+  };
+}

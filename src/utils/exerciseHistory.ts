@@ -106,3 +106,18 @@ export function selectNotes(past: PastLog[], view: NotesView, date: string): Pas
   const since = new Date(Date.UTC(y, m - 1, d - view.count)).toISOString().slice(0, 10);
   return withNotes.filter(p => p.session.date >= since);
 }
+
+// The heaviest set of each workout, oldest first; the most reps for an exercise only ever
+// done at bodyweight. Bodyweight sets among weighted ones are left out: 0 is not a load.
+export function topSets(past: PastLog[]): { points: { date: string; value: number }[]; title: string; unit: string } {
+  const workouts = past
+    .map(({ session, log }) => ({ date: session.date, sets: (log.sets ?? []).filter(s => !s.isWarmup) }))
+    .filter(w => w.sets.length > 0)
+    .reverse();
+  const top = (field: 'weight' | 'reps') => workouts
+    .map(w => ({ date: w.date, value: Math.max(...w.sets.map(s => s[field])) }));
+  const weights = top('weight').filter(p => p.value > 0);
+  return weights.length > 0
+    ? { points: weights, title: 'Top weight', unit: 'lbs' }
+    : { points: top('reps'), title: 'Most reps', unit: 'reps' };
+}

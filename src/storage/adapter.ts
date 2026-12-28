@@ -124,6 +124,10 @@ export const exerciseStorage = {
   async save(exercise: Exercise): Promise<boolean> {
     return storage.set(`exercises:${exercise.id}`, exercise);
   },
+
+  async delete(id: string): Promise<boolean> {
+    return storage.delete(`exercises:${id}`);
+  },
 };
 
 export const referenceStorage = {

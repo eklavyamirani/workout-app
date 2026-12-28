@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ArrowLeft, Play, Pause, Check, Plus, Minus, BookOpen, Pencil, Video, X, Trash2, SkipForward, Undo2, ListPlus } from 'lucide-react';
+import { ArrowLeft, Play, Pause, Check, Plus, Minus, BookOpen, Pencil, Video, X, Trash2, SkipForward, Undo2, ListPlus, TrendingUp } from 'lucide-react';
 import type { Program, Activity, Session, ActivityLog, SetLog, Exercise, RoutineEntry, BalletSection, TrackingType } from '../types';
 import { BalletGlossary } from './BalletGlossary';
 import { RoutineBuilder } from './RoutineBuilder';
@@ -28,6 +28,7 @@ interface SessionViewProps {
   onComplete: (session: Session) => void;
   onUpdateActivities?: (activities: Activity[]) => void;
   onSaveExercise: (exercise: Exercise) => void;
+  onOpenExercise: (activity: Activity) => void;
   // Adds an exercise to this workout; store saves it with the program (#65)
   onAddActivity?: (activity: Activity, store: boolean) => void;
   // Takes an added exercise with nothing logged back out of this workout
@@ -123,6 +124,7 @@ export function SessionView({
   onComplete,
   onUpdateActivities,
   onSaveExercise,
+  onOpenExercise,
   onAddActivity,
   onRemoveActivity,
   onCancel,
@@ -698,6 +700,16 @@ export function SessionView({
                 {currentActivity.name}
               </h2>
               <div className="flex items-center gap-1">
+              {exercise && (
+                <button
+                  onClick={() => onOpenExercise(currentActivity)}
+                  className="p-2 text-gray-500 hover:text-blue-600 hover:bg-gray-100 rounded-lg transition-colors"
+                  aria-label={`All workouts with ${currentActivity.name}`}
+                  title="All workouts with this exercise"
+                >
+                  <TrendingUp className="w-4 h-4" />
+                </button>
+              )}
               {canRemoveCurrent && (
                 <button
                   onClick={removeAddedActivity}

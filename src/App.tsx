@@ -12,9 +12,10 @@ import { GZCLPSetup } from './components/GZCLPSetup';
 import { BalletSetup } from './components/BalletSetup';
 import { RollingCalendar } from './components/RollingCalendar';
 import { SessionView } from './components/SessionView';
+import { ExercisePage } from './components/ExercisePage';
 import type { Program, Activity, Session, Exercise, GZCLPWorkoutDay } from './types';
 import { gzclpDaysKey, workoutDayFor, activitiesForDay } from './utils/gzclp';
-import { listExercises } from './utils/exercises';
+import { listExercises, renameExercise } from './utils/exercises';
 import { exerciseBaseId } from './utils/exerciseCatalog';
 import type { History } from './utils/exerciseHistory';
 import { withLoggedActivities, endSession, hasResult, lastNextNote } from './utils/session';
@@ -36,6 +37,9 @@ export default function App() {
   } | null>(null);
   // Stored exercises; the others are worked out from the activities
   const [storedExercises, setStoredExercises] = useState<Exercise[]>([]);
+
+  // The exercise page, over the calendar or a workout
+  const [openExercise, setOpenExercise] = useState<Activity | null>(null);
 
   const history: History = {
     programs,
@@ -114,6 +118,24 @@ export default function App() {
   async function handleSaveExercise(exercise: Exercise) {
     await exerciseStorage.save(exercise);
     setStoredExercises(prev => [...prev.filter(e => e.id !== exercise.id), exercise]);
+  }
+
+  // Renames an exercise in every program, or merges another one into it
+  async function handleRenameExercise(renamed: Exercise, other?: Exercise) {
+    const { exercise, activities: changed } = renameExercise(renamed, other, history.exercises, activities);
+    await handleSaveExercise(exercise);
+    for (const [programId, list] of Object.entries(changed)) await activityStorage.saveAll(programId, list);
+    if (other && storedExercises.some(e => e.id === other.id)) {
+      await exerciseStorage.delete(other.id);
+      setStoredExercises(prev => prev.filter(e => e.id !== other.id));
+    }
+    setActivities(prev => ({ ...prev, ...changed }));
+    setCurrentSession(prev => prev && {
+      ...prev,
+      activities: prev.activities.map(a => ({
+        ...a, name: changed[a.programId]?.find(x => x.id === a.id)?.name ?? a.name,
+      })),
+    });
   }
 
   // The program's sessions stay, but only its activities say which exercises they were
@@ -343,8 +365,19 @@ export default function App() {
     );
   }
 
+  const exercisePage = openExercise && (
+    <ExercisePage
+      activity={openExercise}
+      history={history}
+      onSave={handleSaveExercise}
+      onRename={handleRenameExercise}
+      onClose={() => setOpenExercise(null)}
+    />
+  );
+
   if (view === 'session' && currentSession) {
     return (
+      <>
       <SessionView
         program={currentSession.program}
         activities={currentSession.activities}
@@ -352,6 +385,7 @@ export default function App() {
         history={history}
         lastNextNote={currentSession.lastNextNote}
         onSaveExercise={handleSaveExercise}
+        onOpenExercise={setOpenExercise}
         onAddActivity={handleAddActivity}
         onRemoveActivity={(activityId) => setCurrentSession(prev => (prev
           ? { ...prev, activities: prev.activities.filter(x => x.id !== activityId) }
@@ -366,6 +400,8 @@ export default function App() {
           setView('home');
         }}
       />
+      {exercisePage}
+      </>
     );
   }
 
@@ -455,6 +491,7 @@ export default function App() {
                 onSkipSession={handleSkipSession}
                 onEndSession={handleEndSession}
                 onSplitSession={() => {}}
+                onOpenExercise={setOpenExercise}
               />
             )}
           </>
@@ -472,6 +509,7 @@ export default function App() {
           />
         )}
       </div>
+      {exercisePage}
       <Toast />
     </div>
   );

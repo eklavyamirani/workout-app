@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { pastLogs, selectNotes, suggestSet, type History } from '../exerciseHistory';
+import { pastLogs, selectNotes, suggestSet, topSets, type History } from '../exerciseHistory';
 import { listExercises } from '../exercises';
 import type { Activity, ActivityLog, GZCLPWorkoutDay, Program, Session } from '../../types';
 
@@ -131,5 +131,21 @@ describe('selectNotes', () => {
   it('counts days back from the date', () => {
     expect(show({ show: 'days', count: 11 })).toEqual(['three', 'two']);
     expect(show({ show: 'days', count: 10 })).toEqual(['three']);
+  });
+});
+
+describe('topSets', () => {
+  const top = (...sets: [number, number][][]) => topSets(pastLogs(bench, history([program('p')], { p: [bench] },
+    sets.map((s, i) => session(`2026-11-0${i + 1}`, 'p', [log('bench1', s)])))));
+
+  it('takes the heaviest set of each workout, oldest first', () => {
+    expect(top([[135, 8], [145, 5]], [[0, 12]], [[140, 8]])).toEqual({
+      title: 'Top weight', unit: 'lbs',
+      points: [{ date: '2026-11-01', value: 145 }, { date: '2026-11-03', value: 140 }],
+    });
+  });
+
+  it('counts reps for a bodyweight exercise', () => {
+    expect(top([[0, 5], [0, 7]], [[0, 6]])).toMatchObject({ title: 'Most reps', points: [{ value: 7 }, { value: 6 }] });
   });
 });

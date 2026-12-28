@@ -1,79 +1,27 @@
 import React, { useState } from 'react';
 import { ArrowLeft, Check } from 'lucide-react';
-import type { Program, ProgramType, ScheduleConfig, Activity, TrackingType } from '../types';
-import { ExercisePicker } from './ExercisePicker';
-import { activityFrom, buildCatalog, exerciseKey, isSameExercise, searchExercises } from '../utils/exerciseCatalog';
+import type { Program, ProgramType, ScheduleConfig, Activity } from '../types';
+import type { History } from '../utils/exerciseHistory';
+import { fromDraft, isCompleteDraft, type DraftWorkout } from '../utils/workouts';
+import { SchedulePicker, isCompleteSchedule } from './SchedulePicker';
+import { WorkoutsEditor } from './WorkoutsEditor';
 
 interface CreateProgramProps {
-  // Existing programs and their activities, offered as exercises to add
-  programs?: Program[];
-  existingActivities?: Record<string, Activity[]>;
-  onComplete: (program: Program, activities: Activity[]) => void;
+  // Existing programs, to take exercises and workouts from
+  history: History;
+  onComplete: (program: Program, activities: Activity[], archive: string[]) => void;
   onCancel: () => void;
   onSelectGZCLP?: () => void;
   onSelectBallet?: () => void;
 }
 
-const DAYS_OF_WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
-export function CreateProgram({ programs = [], existingActivities = {}, onComplete, onCancel, onSelectGZCLP, onSelectBallet }: CreateProgramProps) {
+export function CreateProgram({ history, onComplete, onCancel, onSelectGZCLP, onSelectBallet }: CreateProgramProps) {
   const [step, setStep] = useState(1);
   const [programType, setProgramType] = useState<ProgramType | null>(null);
   const [name, setName] = useState('');
-  const [scheduleMode, setScheduleMode] = useState<ScheduleConfig['mode']>('weekly');
-  const [daysOfWeek, setDaysOfWeek] = useState<number[]>([]);
-  const [intervalDays, setIntervalDays] = useState(2);
-  const [activities, setActivities] = useState<Partial<Activity>[]>([]);
-  const [newActivityName, setNewActivityName] = useState('');
-  const [targetDuration, setTargetDuration] = useState(30);
-
-  const defaultTrackingType = (): TrackingType => {
-    switch (programType) {
-      case 'weightlifting': return 'sets-reps-weight';
-      case 'skill': return 'duration';
-      case 'cardio': return 'duration';
-      default: return 'completion';
-    }
-  };
-
-  function toggleDay(day: number) {
-    setDaysOfWeek(prev => 
-      prev.includes(day) 
-        ? prev.filter(d => d !== day)
-        : [...prev, day].sort()
-    );
-  }
-
-  // Exercises tracked the way this program tracks them, not in it yet
-  const catalog = buildCatalog(programs, existingActivities, programType === 'weightlifting')
-    .filter(e => e.exercise.trackingType === defaultTrackingType())
-    .filter(e => !activities.some(a => isSameExercise(a as Activity, e.exercise)));
-  const suggestions = searchExercises(catalog, newActivityName, e => e.exercise.name);
-
-  // Adds a picked exercise, or the typed one. A typed name the user already has is that
-  // exercise, so its notes and sets carry over.
-  function addActivity(picked?: Omit<Activity, 'programId'>) {
-    const typed = newActivityName.trim();
-    if (!picked && !typed) return;
-    const key = exerciseKey(typed);
-    const known = picked
-      ?? catalog.find(e => e.source && key !== '' && exerciseKey(e.exercise.name) === key)?.exercise;
-
-    const activity: Partial<Activity> = known
-      ? activityFrom(known, '', defaultTrackingType())
-      : { id: `activity_${Date.now()}`, name: typed, trackingType: defaultTrackingType() };
-
-    if (programType === 'skill' || programType === 'cardio') {
-      activity.targetDuration = targetDuration;
-    }
-
-    setActivities([...activities, activity]);
-    setNewActivityName('');
-  }
-
-  function removeActivity(id: string) {
-    setActivities(activities.filter(a => a.id !== id));
-  }
+  const [schedule, setSchedule] = useState<ScheduleConfig>({ mode: 'weekly', daysOfWeek: [] });
+  const [workouts, setWorkouts] = useState<DraftWorkout[]>([{ number: 1, name: 'Workout 1', activities: [] }]);
+  const [archive, setArchive] = useState(true);
 
   function handleComplete() {
     const programId = `program_${Date.now()}`;
@@ -82,29 +30,19 @@ export function CreateProgram({ programs = [], existingActivities = {}, onComple
       id: programId,
       name: name.trim(),
       type: programType!,
-      schedule: {
-        mode: scheduleMode,
-        ...(scheduleMode === 'weekly' && { daysOfWeek }),
-        ...(scheduleMode === 'interval' && { intervalDays }),
-      },
+      schedule,
       isActive: true,
       createdAt: new Date().toISOString(),
     };
 
-    const fullActivities: Activity[] = activities.map(a => ({
-      ...a,
-      programId,
-    } as Activity));
-
-    onComplete(program, fullActivities);
+    const { workouts: stored, activities } = fromDraft(workouts, programId);
+    onComplete({ ...program, workouts: stored }, activities, archive ? workouts.flatMap(w => w.from ?? []) : []);
   }
 
   const canProceedStep1 = programType !== null;
   const canProceedStep2 = name.trim().length > 0;
-  const canProceedStep3 = scheduleMode === 'flexible' || 
-    (scheduleMode === 'weekly' && daysOfWeek.length > 0) ||
-    (scheduleMode === 'interval' && intervalDays > 0);
-  const canComplete = activities.length > 0;
+  const canProceedStep3 = isCompleteSchedule(schedule);
+  const canComplete = isCompleteDraft(workouts);
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -230,69 +168,7 @@ export function CreateProgram({ programs = [], existingActivities = {}, onComple
           <div className="space-y-4">
             <h2 className="text-lg font-semibold text-gray-900">When do you practice?</h2>
             
-            <div className="space-y-2">
-              {[
-                { mode: 'weekly' as const, label: 'Specific days', desc: 'Same days each week' },
-                { mode: 'interval' as const, label: 'Every X days', desc: 'Regular interval' },
-                { mode: 'flexible' as const, label: 'Flexible', desc: 'No set days: start it from New workout' },
-              ].map(({ mode, label, desc }) => (
-                <button
-                  key={mode}
-                  onClick={() => setScheduleMode(mode)}
-                  className={`w-full p-4 rounded-lg border-2 text-left transition-colors ${
-                    scheduleMode === mode 
-                      ? 'border-blue-500 bg-blue-50' 
-                      : 'border-gray-200 hover:border-gray-300'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <div className="font-medium text-gray-900">{label}</div>
-                      <div className="text-sm text-gray-500">{desc}</div>
-                    </div>
-                    {scheduleMode === mode && <Check className="w-5 h-5 text-blue-500" />}
-                  </div>
-                </button>
-              ))}
-            </div>
-
-            {scheduleMode === 'weekly' && (
-              <div className="p-4 bg-gray-50 rounded-lg">
-                <p className="text-sm text-gray-600 mb-3">Select days:</p>
-                <div className="flex gap-2">
-                  {DAYS_OF_WEEK.map((day, index) => (
-                    <button
-                      key={day}
-                      onClick={() => toggleDay(index)}
-                      className={`flex-1 py-2 rounded-lg text-sm font-medium transition-colors ${
-                        daysOfWeek.includes(index)
-                          ? 'bg-blue-500 text-white'
-                          : 'bg-white border border-gray-300 text-gray-700 hover:bg-gray-50'
-                      }`}
-                    >
-                      {day}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {scheduleMode === 'interval' && (
-              <div className="p-4 bg-gray-50 rounded-lg">
-                <label className="text-sm text-gray-600">
-                  Practice every
-                  <input
-                    type="number"
-                    min="1"
-                    max="14"
-                    value={intervalDays}
-                    onChange={(e) => setIntervalDays(parseInt(e.target.value) || 1)}
-                    className="w-16 mx-2 p-2 border border-gray-300 rounded text-center"
-                  />
-                  days
-                </label>
-              </div>
-            )}
+            <SchedulePicker schedule={schedule} onChange={setSchedule} />
 
             <div className="flex gap-2">
               <button
@@ -319,72 +195,14 @@ export function CreateProgram({ programs = [], existingActivities = {}, onComple
               {programType === 'weightlifting' ? 'Add exercises' : 'Add activities'}
             </h2>
 
-            {activities.length > 0 && (
-              <div className="space-y-2">
-                {activities.map((activity) => (
-                  <div
-                    key={activity.id}
-                    className="flex items-center justify-between p-3 bg-white rounded-lg border border-gray-200"
-                  >
-                    <div>
-                      <span className="font-medium">{activity.name}</span>
-                      {activity.targetDuration && (
-                        <span className="text-sm text-gray-500 ml-2">
-                          ({activity.targetDuration} min)
-                        </span>
-                      )}
-                    </div>
-                    <button
-                      onClick={() => removeActivity(activity.id!)}
-                      className="text-gray-400 hover:text-red-500"
-                    >
-                      ×
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div className="p-4 bg-gray-50 rounded-lg space-y-3">
-              <input
-                type="text"
-                value={newActivityName}
-                onChange={(e) => setNewActivityName(e.target.value)}
-                placeholder={programType === 'weightlifting' ? 'Exercise name' : 'Activity name'}
-                className="w-full p-3 border border-gray-300 rounded-lg"
-                autoComplete="off"
-                onKeyDown={(e) => e.key === 'Enter' && addActivity()}
-              />
-              <ExercisePicker
-                items={suggestions.map(({ exercise, source }) => ({
-                  id: exercise.id, name: exercise.name, detail: source ?? 'Library',
-                }))}
-                onPick={id => addActivity(suggestions.find(e => e.exercise.id === id)?.exercise)}
-              />
-              
-              {(programType === 'skill' || programType === 'cardio') && (
-                <div className="flex items-center gap-2">
-                  <label className="text-sm text-gray-600">Target duration:</label>
-                  <input
-                    type="number"
-                    min="5"
-                    max="180"
-                    value={targetDuration}
-                    onChange={(e) => setTargetDuration(parseInt(e.target.value) || 30)}
-                    className="w-20 p-2 border border-gray-300 rounded text-center"
-                  />
-                  <span className="text-sm text-gray-600">min</span>
-                </div>
-              )}
-
-              <button
-                onClick={() => addActivity()}
-                disabled={!newActivityName.trim()}
-                className="w-full py-2 border border-blue-500 text-blue-500 rounded-lg disabled:opacity-50 hover:bg-blue-50 transition-colors"
-              >
-                Add {programType === 'weightlifting' ? 'Exercise' : 'Activity'}
-              </button>
-            </div>
+            <WorkoutsEditor
+              programType={programType!}
+              workouts={workouts}
+              onChange={setWorkouts}
+              history={history}
+              archive={archive}
+              onArchiveChange={setArchive}
+            />
 
             <div className="flex gap-2">
               <button

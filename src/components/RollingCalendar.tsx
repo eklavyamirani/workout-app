@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Play, SkipForward, Eye, ChevronRight, Plus, ChevronDown, Square } from 'lucide-react';
-import type { Program, Activity, Session, ScheduledSession, GZCLPWorkoutDay } from '../types';
-import { workoutDayFor, activitiesForDay } from '../utils/gzclp';
+import type { Program, Activity, Session, ScheduledSession } from '../types';
+import { nextWorkout, workoutOf, type PlannedWorkout } from '../utils/workouts';
 import { localDateString, addDays } from '../utils/date';
 import { pastSessions } from '../utils/history';
 import { withLoggedActivities } from '../utils/session';
@@ -12,12 +12,14 @@ interface RollingCalendarProps {
   programs: Program[];
   activities: Record<string, Activity[]>;
   sessions: Record<string, Session>;
-  gzclpDays?: Record<string, GZCLPWorkoutDay[]>;
-  onStartSession: (programId: string, date: string) => void;
+  workouts: Record<string, PlannedWorkout[]>;  // by program id
+  // workoutDay: which of the program's workouts; the next one if not given
+  onStartSession: (programId: string, date: string, workoutDay?: number) => void;
   onSkipSession: (programId: string, date: string, reason?: string) => void;
   // Ends an unfinished workout without finishing it (#66)
   onEndSession: (programId: string, date: string) => void;
   onSplitSession: (programId: string, fromDate: string, toDate: string) => void;
+  onOpenExercise: (activity: Activity) => void;
 }
 
 // Days back that finished workouts stay listed under "Past workouts"
@@ -28,25 +30,22 @@ const DAYS_OF_WEEK = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'F
 // Local calendar date; session keys use it (toISOString() would give the UTC date)
 const formatDate = localDateString;
 
-// A past session as shown in the past workouts list: its GZCLP day if it recorded
-// one, else only what it logged
+// A past session as shown in the past workouts list: its workout if it recorded one,
+// else only what it logged
 function scheduledForPastSession(
   session: Session,
   program: Program,
   activities: Activity[],
-  days: GZCLPWorkoutDay[],
+  workouts: PlannedWorkout[],
 ): ScheduledSession {
-  const workoutDay = session.workoutDay !== undefined
-    ? days.find(d => d.dayNumber === session.workoutDay)
-    : undefined;
-  const planned = workoutDay ? activitiesForDay(activities, workoutDay) : [];
+  const workout = workoutOf(workouts, session);
   return {
     programId: program.id,
     programName: program.name,
     programType: program.type,
     date: session.date,
-    activities: withLoggedActivities(planned, session, activities),
-    workoutDayName: workoutDay?.name,
+    activities: withLoggedActivities(workout?.activities ?? [], session, activities),
+    workoutDayName: workout?.name,
     session,
   };
 }
@@ -84,36 +83,39 @@ function getScheduledSessionsForDate(
   programs: Program[],
   activities: Record<string, Activity[]>,
   sessions: Record<string, Session>,
-  gzclpDays: Record<string, GZCLPWorkoutDay[]>
+  workouts: Record<string, PlannedWorkout[]>,
+  // Number of each program's workout before this date; updated for the next date
+  last: Record<string, number | undefined>,
 ): ScheduledSession[] {
   const dateStr = formatDate(date);
   const result: ScheduledSession[] = [];
 
   for (const program of programs) {
-    if (!program.isActive) continue;
-
     const sessionKey = `${dateStr}:${program.id}`;
     const session = sessions[sessionKey];
     // A day shows a program when its schedule puts one there, or a session was
     // started or skipped there (e.g. a flexible program started from New workout)
-    const isScheduled = isScheduledOn(program, date) || session !== undefined;
+    const isScheduled = (program.isActive && isScheduledOn(program, date)) || session !== undefined;
 
     if (isScheduled) {
-      // GZCLP: the day a session was started on, else the next day in the rotation (#19)
-      const workoutDay = program.type === 'gzclp'
-        ? workoutDayFor(program, gzclpDays[program.id] || [], session)
-        : undefined;
+      // The workout a session was started with, else the next one of the rotation (#19).
+      // Later days show the ones after it, except for "any day" programs: those can't tell
+      // which days will be used.
+      const started = session?.status !== 'skipped' ? workoutOf(workouts[program.id], session) : undefined;
+      const workout = started ?? nextWorkout(workouts[program.id], last[program.id]);
+      if (started || (!session && program.schedule.mode !== 'rotation')) last[program.id] = workout.number;
       result.push({
         programId: program.id,
         programName: program.name,
         programType: program.type,
         date: dateStr,
         activities: withLoggedActivities(
-          activitiesForDay(activities[program.id] || [], workoutDay),
+          workout.activities,
           session,
           activities[program.id] || [],
         ),
-        workoutDayName: workoutDay?.name,
+        workoutDay: workout.number,
+        workoutDayName: workout.name,
         session,
       });
     }
@@ -126,12 +128,13 @@ export function RollingCalendar({
   programs,
   activities,
   sessions,
-  gzclpDays = {},
+  workouts,
   onStartSession,
   onSkipSession,
   onEndSession,
+  onOpenExercise,
 }: RollingCalendarProps) {
-  const [preview, setPreview] = useState<{ scheduled: ScheduledSession; dateLabel: string } | null>(null);
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
   const [showStartPicker, setShowStartPicker] = useState(false);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -139,10 +142,11 @@ export function RollingCalendar({
 
   // Generate next 7 days
   const days: { date: Date; sessions: ScheduledSession[] }[] = [];
+  const last = Object.fromEntries(programs.map(p => [p.id, p.lastWorkoutDay]));
   for (let i = 0; i < 7; i++) {
     const date = new Date(today);
     date.setDate(date.getDate() + i);
-    const scheduledSessions = getScheduledSessionsForDate(date, programs, activities, sessions, gzclpDays);
+    const scheduledSessions = getScheduledSessionsForDate(date, programs, activities, sessions, workouts, last);
     if (scheduledSessions.length > 0) {
       days.push({ date, sessions: scheduledSessions });
     }
@@ -155,10 +159,17 @@ export function RollingCalendar({
       if (!program) return [];
       const date = new Date(`${session.date}T00:00:00`);
       return [{
-        scheduled: scheduledForPastSession(session, program, activities[program.id] || [], gzclpDays[program.id] || []),
+        scheduled: scheduledForPastSession(session, program, activities[program.id] || [], workouts[program.id]),
         dateLabel: getDateLabel(date, today),
       }];
     });
+
+  // Looked up on every render, so it follows changes made while it is open
+  const keyOf = (s: ScheduledSession) => `${s.date}:${s.programId}`;
+  const preview = [
+    ...days.flatMap(d => d.sessions.map(scheduled => ({ scheduled, dateLabel: getDateLabel(d.date, today) }))),
+    ...past,
+  ].find(p => keyOf(p.scheduled) === previewKey);
 
   return (
     <div className="p-4 space-y-4">
@@ -178,22 +189,34 @@ export function RollingCalendar({
           </button>
           {showStartPicker && (
             <ul className="border-t border-gray-100 divide-y divide-gray-100">
-              {startablePrograms.map(program => {
+              {startablePrograms.flatMap(program => {
+                const all = workouts[program.id];
+                const next = all.indexOf(nextWorkout(all, program.lastWorkoutDay));
+                const today = sessions[`${todayStr}:${program.id}`];
+                const started = today?.status !== 'skipped' ? workoutOf(all, today) : undefined;
+                // One workout per program and day: only the started one, else all, next first
+                return (started ? [started] : [...all.slice(next), ...all.slice(0, next)])
+                  .map((workout, i) => ({ program, workout, isNext: i === 0 && !started && all.length > 1 }));
+              }).map(({ program, workout, isNext }) => {
                 const todaySession = sessions[`${todayStr}:${program.id}`];
+                const title = [program.name, workout.name].filter(Boolean).join(' · ');
                 const doneToday = todaySession?.status === 'completed' || todaySession?.status === 'partial';
                 const label = todaySession?.status === 'in-progress'
                   ? 'Continue'
                   : doneToday ? 'Done today' : 'Start';
                 return (
-                  <li key={program.id} className="flex items-center justify-between gap-2 px-4 py-2">
-                    <span className="min-w-0 truncate text-gray-900">{program.name}</span>
+                  <li key={`${program.id}-${workout.number}`} className="flex items-center justify-between gap-2 px-4 py-2">
+                    <span className="min-w-0 truncate text-gray-900">
+                      {title}
+                      {isNext && <span className="ml-2 text-xs text-blue-700">Next</span>}
+                    </span>
                     <button
                       onClick={() => {
                         setShowStartPicker(false);
-                        onStartSession(program.id, todayStr);
+                        onStartSession(program.id, todayStr, workout.number);
                       }}
                       disabled={doneToday}
-                      aria-label={`${label} ${program.name} now`}
+                      aria-label={`${label} ${title} now`}
                       className="flex items-center gap-1 px-3 py-1.5 text-sm bg-blue-500 text-white rounded-lg hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex-shrink-0"
                     >
                       <Play className="w-3.5 h-3.5" />
@@ -277,7 +300,7 @@ export function RollingCalendar({
 
                     <div className="flex items-center gap-2 flex-shrink-0">
                       <button
-                        onClick={() => setPreview({ scheduled, dateLabel: getDateLabel(date, today) })}
+                        onClick={() => setPreviewKey(keyOf(scheduled))}
                         className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
                         title={scheduled.session ? 'Details' : 'Preview'}
                         aria-label={`${scheduled.session ? 'View' : 'Preview'} ${scheduled.programName}`}
@@ -287,7 +310,7 @@ export function RollingCalendar({
                       {!isCompleted && !isEnded && !isSkipped && (
                         <>
                           <button
-                            onClick={() => onStartSession(scheduled.programId, scheduled.date)}
+                            onClick={() => onStartSession(scheduled.programId, scheduled.date, scheduled.workoutDay)}
                             className="flex items-center gap-1 px-3 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors"
                           >
                             <Play className="w-4 h-4" />
@@ -323,7 +346,7 @@ export function RollingCalendar({
             {past.map(({ scheduled, dateLabel }) => (
               <li key={`${scheduled.date}-${scheduled.programId}`} className="flex items-center">
                 <button
-                  onClick={() => setPreview({ scheduled, dateLabel })}
+                  onClick={() => setPreviewKey(keyOf(scheduled))}
                   className="min-w-0 flex-1 flex items-center gap-3 px-4 py-3 text-left hover:bg-gray-50"
                   aria-label={`View ${scheduled.programName}, ${dateLabel}`}
                 >
@@ -380,7 +403,8 @@ export function RollingCalendar({
         <WorkoutPreview
           scheduled={preview.scheduled}
           dateLabel={preview.dateLabel}
-          onClose={() => setPreview(null)}
+          onClose={() => setPreviewKey(null)}
+          onOpenExercise={onOpenExercise}
         />
       )}
     </div>

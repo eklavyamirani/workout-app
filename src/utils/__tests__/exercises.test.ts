@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { findExercise, listExercises } from '../exercises';
+import { findExercise, listExercises, renameExercise } from '../exercises';
 import type { Activity, Program } from '../../types';
 
 const program = (id: string, type: Program['type'] = 'weightlifting'): Program => ({
@@ -27,5 +27,26 @@ describe('listExercises', () => {
     const bench = findExercise(listExercises(programs, activities, [stored]), activities.b[0])!;
     expect(bench).toEqual({ ...stored, ids: ['gone', 'activity_1', 'activity_2'] });
     expect(stored.ids).toEqual(['gone']);
+  });
+});
+
+describe('renameExercise', () => {
+  const all = listExercises(programs, activities, []);
+  const [bench, squat] = all;
+
+  it('renames every activity of the exercise, and only those', () => {
+    const { exercise, activities: changed } = renameExercise({ ...bench, name: 'Flat bench' }, undefined, all, activities);
+    expect(exercise.ids).toEqual(['activity_1', 'activity_2']);
+    expect(Object.keys(changed)).toEqual(['a', 'b']);
+    expect(changed.a.map(a => a.name)).toEqual(['Flat bench', 'Squat']);
+    expect(changed.b.map(a => a.name)).toEqual(['Flat bench', 'Flat bench', 'Squats']);
+  });
+
+  it('merges another exercise in, with its cues', () => {
+    const { exercise, activities: changed } = renameExercise(
+      { ...bench, cues: 'Elbows tucked' }, { ...squat, cues: 'Brace' }, all, activities);
+    expect(exercise).toMatchObject({ id: 'activity_1', ids: ['activity_1', 'activity_2', 'squat'], cues: 'Elbows tucked\nBrace' });
+    const after = listExercises(programs, { ...activities, ...changed }, [exercise]);
+    expect(after).toHaveLength(1);
   });
 });

@@ -150,6 +150,7 @@ if (mcp is not null)
                 "The user's workout log from their workout app. Weights are in lbs (0 = bodyweight). "
                 + "Read with list_programs, get_recent_workouts and get_exercise_history; "
                 + "plan_workout adds a workout to the app's calendar for the user to start; "
+                + "create_program makes a recurring program of one or more workouts that take turns; "
                 + "update_planned_workout and delete_planned_workout change or remove one not started yet. "
                 + "end_workout ends a workout left in progress or corrects the times of one closed late.";
         })

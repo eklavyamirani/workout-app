@@ -11,7 +11,7 @@ namespace server.Mcp;
 /// JSON values under these keys (src/storage/adapter.ts), and this reads and writes the same
 /// rows the sync API does, in one transaction carrying the RLS user id (UserScope):
 /// <c>programs:list</c> (program ids), <c>programs:{id}</c>, <c>activities:{programId}</c>,
-/// <c>sessions:{date}:{programId}</c>. Rows written here get a new version and
+/// <c>sessions:{date}:{programId}</c>, <c>exercises:{id}</c>. Rows written here get a new version and
 /// <c>updated_at = now()</c>, so the app's next pull picks them up.
 /// </summary>
 public sealed class WorkoutStore
@@ -29,6 +29,8 @@ public sealed class WorkoutStore
         public List<string> ProgramOrder { get; } = new();
         public Dictionary<string, JsonArray> Activities { get; } = new();
         public List<JsonObject> Sessions { get; } = new();
+        /// <summary>Stored exercises (record 0030); most are only told of by the activities, see <see cref="Exercises"/>.</summary>
+        public List<JsonObject> Exercises { get; } = new();
     }
 
     /// <summary>A write made by a tool: key, value and the version it was read at (0 = new).
@@ -96,7 +98,8 @@ public sealed class WorkoutStore
         await using var cmd = new NpgsqlCommand(@"
             SELECT key, value, version, deleted FROM user_data
             WHERE user_id = @userId
-              AND (key LIKE 'programs:%' OR key LIKE 'activities:%' OR key LIKE 'sessions:%')"
+              AND (key LIKE 'programs:%' OR key LIKE 'activities:%' OR key LIKE 'sessions:%' OR key LIKE 'exercises:%')
+            ORDER BY key COLLATE ""C"""
             + (forUpdate ? " FOR UPDATE" : ""), conn, transaction);
         cmd.Parameters.AddWithValue("userId", userId);
 
@@ -128,6 +131,10 @@ public sealed class WorkoutStore
                 else if (key.StartsWith("sessions:") && value is JsonObject session)
                 {
                     snapshot.Sessions.Add(session);
+                }
+                else if (key.StartsWith("exercises:") && value is JsonObject exercise)
+                {
+                    snapshot.Exercises.Add(exercise);
                 }
             }
         }

@@ -31,18 +31,20 @@ public sealed partial class WorkoutTools
     // ----------------------------------------------------------------- results
 
     public sealed record ExerciseInfo(string Id, string Name, string TrackingType, string? Tier,
-        double? StartingWeight, double? TargetMinutes, string? Plan);
+        double? StartingWeight, int? TargetSets, int? TargetReps, double? TargetMinutes, string? Plan);
+    /// <summary>One of a program's workouts that take turns; <paramref name="Next"/> = the one up next.</summary>
+    public sealed record ProgramWorkout(string Name, IReadOnlyList<string> Exercises, bool Next);
     public sealed record ProgramInfo(string Id, string Name, string Type, string Schedule, bool Active,
-        IReadOnlyList<ExerciseInfo> Exercises);
+        IReadOnlyList<ExerciseInfo> Exercises, IReadOnlyList<ProgramWorkout>? Workouts);
     public sealed record SetInfo(int Set, double Weight, int Reps, bool Warmup, bool? Amrap, double? Rpe);
     public sealed record ExerciseLog(string Exercise, IReadOnlyList<SetInfo> Sets, double? Minutes,
         bool? Completed, bool? Skipped, string? Notes);
     public sealed record WorkoutInfo(string Date, string ProgramId, string Program, string Status,
         string? StartTime, string? EndTime, double? DurationMinutes, IReadOnlyList<ExerciseLog> Exercises,
-        string? Notes, string? NoteForNextWorkout, string? LastActivityAt);
-    public sealed record ExerciseHistory(string Exercise, IReadOnlyList<ExerciseHistoryEntry> Sessions,
+        string? Notes, string? NoteForNextWorkout, string? LastActivityAt, string? Workout);
+    public sealed record ExerciseHistory(string Exercise, string? Cues, IReadOnlyList<ExerciseHistoryEntry> Sessions,
         SetInfo? HeaviestSet);
-    public sealed record ExerciseHistoryEntry(string Date, string Program, IReadOnlyList<SetInfo> Sets);
+    public sealed record ExerciseHistoryEntry(string Date, string Program, IReadOnlyList<SetInfo> Sets, string? Notes);
     public sealed record PlannedExercise(
         [property: Description("Exercise name, e.g. \"Bench Press\"")] string Name,
         [property: Description("Number of working sets")] int? Sets = null,
@@ -56,7 +58,7 @@ public sealed partial class WorkoutTools
     // ------------------------------------------------------------------- tools
 
     [McpServerTool(Name = "list_programs", ReadOnly = true, Idempotent = true, OpenWorld = false),
-     Description("Lists the user's training programs with their schedule and exercises (ids, names, tiers, starting weights in lbs).")]
+     Description("Lists the user's training programs with their schedule and exercises (ids, names, tiers, targets, starting weights in lbs). A program with several workouts that take turns lists them in order, the next one marked; active = false means archived.")]
     public Task<IReadOnlyList<ProgramInfo>> ListPrograms(CancellationToken cancellationToken) =>
         _store.RunAsync<IReadOnlyList<ProgramInfo>>(User, forUpdate: false, (s, _) => (OrderedPrograms(s).Select(p => ToProgram(s, p)).ToList(),
             Array.Empty<WorkoutStore.Write>()), cancellationToken);
@@ -87,7 +89,7 @@ public sealed partial class WorkoutTools
     }
 
     [McpServerTool(Name = "get_exercise_history", ReadOnly = true, Idempotent = true, OpenWorld = false),
-     Description("Logged sets of one exercise across all programs, newest first, and the heaviest working set. Matches the exercise by id or by name (case-insensitive; a partial name works).")]
+     Description("Logged sets and notes of one exercise across all programs, newest first, its standing cues, and the heaviest working set. Matches the exercise by id or by name (spelling variants and partial names work).")]
     public Task<IReadOnlyList<ExerciseHistory>> GetExerciseHistory(
         [Description("Exercise name or id, e.g. \"squat\" or \"Bench Press\"")] string exercise,
         [Description("At most this many sessions per exercise (default 10)")] int limit = 10,
@@ -95,30 +97,27 @@ public sealed partial class WorkoutTools
         _store.RunAsync<IReadOnlyList<ExerciseHistory>>(User, forUpdate: false, (s, _) =>
         {
             var wanted = exercise.Trim();
-            var all = s.Activities.SelectMany(kv => kv.Value.OfType<JsonObject>()
-                .Select(a => (ProgramId: kv.Key, Id: Str(a, "id") ?? "", Name: Str(a, "name") ?? ""))).ToList();
-            var exact = all.Where(a => a.Id.Equals(wanted, StringComparison.OrdinalIgnoreCase)
-                                       || a.Name.Equals(wanted, StringComparison.OrdinalIgnoreCase)).ToList();
+            var all = new Exercises(s).All;
+            var exact = all.Where(e => e.Ids.Contains(Exercises.BaseId(wanted))
+                || (Exercises.Key(wanted) is { Length: > 0 } key && Exercises.Key(e.Name) == key)).ToList();
             var matches = exact.Count > 0 ? exact
-                : all.Where(a => a.Name.Contains(wanted, StringComparison.OrdinalIgnoreCase)).ToList();
+                : all.Where(e => e.Name.Contains(wanted, StringComparison.OrdinalIgnoreCase)).ToList();
 
             var result = matches
-                .GroupBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(group =>
+                .Select(e =>
                 {
-                    var ids = group.Select(a => (a.ProgramId, a.Id)).ToHashSet();
                     var entries = s.Sessions
                         .Where(x => Str(x, "status") != "skipped")
                         .SelectMany(x => (x["activities"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
-                            .Where(log => ids.Contains((Str(x, "programId") ?? "", Str(log, "activityId") ?? "")))
+                            .Where(log => e.Ids.Contains(Exercises.BaseId(Str(log, "activityId") ?? "")))
                             .Select(log => new ExerciseHistoryEntry(Str(x, "date") ?? "",
-                                ProgramName(s, Str(x, "programId")), Sets(log))))
-                        .Where(e => e.Sets.Count > 0)
-                        .OrderByDescending(e => e.Date, StringComparer.Ordinal)
+                                ProgramName(s, Str(x, "programId")), Sets(log), Str(log, "notes"))))
+                        .Where(x => x.Sets.Count > 0 || !string.IsNullOrWhiteSpace(x.Notes))
+                        .OrderByDescending(x => x.Date, StringComparer.Ordinal)
                         .ToList();
-                    var heaviest = entries.SelectMany(e => e.Sets).Where(x => !x.Warmup)
+                    var heaviest = entries.SelectMany(x => x.Sets).Where(x => !x.Warmup)
                         .OrderByDescending(x => x.Weight).ThenByDescending(x => x.Reps).FirstOrDefault();
-                    return new ExerciseHistory(group.First().Name, entries.Take(Math.Clamp(limit, 1, 100)).ToList(), heaviest);
+                    return new ExerciseHistory(e.Name, e.Cues, entries.Take(Math.Clamp(limit, 1, 100)).ToList(), heaviest);
                 })
                 .ToList();
             return (result, Array.Empty<WorkoutStore.Write>());
@@ -139,30 +138,13 @@ public sealed partial class WorkoutTools
 
         return _store.RunAsync(User, forUpdate: true, (s, versions) =>
         {
-            var now = DateTime.UtcNow;
             var programId = $"program_{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}_{Suffix()}";
             var (activities, infos) = BuildActivities(s, programId, exercises, notes, reuse: null);
 
-            var program = new JsonObject
-            {
-                ["id"] = programId,
-                ["name"] = name,
-                ["type"] = activities.OfType<JsonObject>().Any(a => Str(a, "trackingType") == "sets-reps-weight") ? "weightlifting" : "custom",
-                ["schedule"] = new JsonObject { ["mode"] = "once", ["date"] = date },
-                ["isActive"] = true,
-                ["createdAt"] = now.ToString("o"),
-            };
-            var list = new JsonArray(s.ProgramOrder.Append(programId).Select(id => (JsonNode)JsonValue.Create(id)!).ToArray());
-
-            var writes = new List<WorkoutStore.Write>
-            {
-                new($"activities:{programId}", activities, 0),
-                new($"programs:{programId}", program, 0),
-                new("programs:list", list, versions.GetValueOrDefault("programs:list")),
-            };
+            var program = NewProgram(programId, name, activities, new JsonObject { ["mode"] = "once", ["date"] = date });
             var result = new PlanResult(programId, name, date, infos,
                 $"Open the workout app: \"{name}\" is on the calendar on {date}; tap it and Start. Until that day it is also under New workout.");
-            return (result, (IReadOnlyList<WorkoutStore.Write>)writes);
+            return (result, NewProgramWrites(s, versions, program, activities));
         }, cancellationToken);
     }
 
@@ -179,12 +161,15 @@ public sealed partial class WorkoutTools
             ? acts.OfType<JsonObject>().Where(a => Bool(a, "adhoc") != true).Select(ToExercise).ToList()
             : new List<ExerciseInfo>();
         return new ProgramInfo(id, Str(p, "name") ?? "", Str(p, "type") ?? "", ScheduleText(p["schedule"] as JsonObject),
-            Bool(p, "isActive") ?? true, exercises);
+            Bool(p, "isActive") ?? true, exercises, Workouts(p, exercises));
     }
 
     private static ExerciseInfo ToExercise(JsonObject a) => new(
         Str(a, "id") ?? "", Str(a, "name") ?? "", Str(a, "trackingType") ?? "", Str(a, "tier"),
-        Num(a, "startingWeight"), Num(a, "targetDuration"), Str(a, "description"));
+        Num(a, "startingWeight"), Target(a, "sets"), Target(a, "reps"), Num(a, "targetDuration"), Str(a, "description"));
+
+    private static int? Target(JsonObject a, string field) =>
+        a["target"] is JsonObject t && Num(t, field) is { } n ? (int)n : null;
 
     private static string ScheduleText(JsonObject? schedule)
     {
@@ -195,7 +180,7 @@ public sealed partial class WorkoutTools
             "weekly" => "weekly on " + string.Join(", ", (schedule["daysOfWeek"] as JsonArray ?? new JsonArray())
                 .Select(d => CultureInfo.InvariantCulture.DateTimeFormat.GetDayName((DayOfWeek)(d?.GetValue<int>() ?? 0)))),
             "interval" => $"every {Num(schedule, "intervalDays") ?? 1} days",
-            "rotation" => "GZCLP rotation (any day)",
+            "rotation" => "any day",
             "once" => $"planned for {Str(schedule, "date")}",
             _ => "flexible (started from New workout)",
         };
@@ -215,7 +200,7 @@ public sealed partial class WorkoutTools
             .ToList();
         return new WorkoutInfo(Str(x, "date") ?? "", programId, ProgramName(s, programId), Str(x, "status") ?? "",
             Str(x, "startTime"), Str(x, "endTime"), Num(x, "duration"), logs, Str(x, "notes"), Str(x, "practiceNext"),
-            LastActivity(x));
+            LastActivity(x), WorkoutName(s.Programs.GetValueOrDefault(programId), x));
     }
 
     private static string ProgramName(WorkoutStore.Snapshot s, string? programId) =>
@@ -240,9 +225,6 @@ public sealed partial class WorkoutTools
         var text = sb.ToString().Trim();
         return text.Length == 0 ? null : text;
     }
-
-    // src/utils/exerciseId.ts getBaseExerciseId
-    private static string BaseId(string id) => Regex.Replace(id, @"_\d+_[a-z0-9]+$", "");
 
     private static string Slug(string name)
     {

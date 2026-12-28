@@ -101,6 +101,7 @@ public class McpEditTests : IClassFixture<McpAppFactory>
         await using var mcp = await Mcp("lists-tools");
         var tools = (await mcp.ListToolsAsync()).Select(t => t.Name).ToHashSet();
         Assert.Equal(new HashSet<string> { "list_programs", "get_recent_workouts", "get_exercise_history", "plan_workout",
+            "create_program",
             "update_planned_workout", "delete_planned_workout", "end_workout" }, tools);
     }
 
@@ -199,6 +200,104 @@ public class McpEditTests : IClassFixture<McpAppFactory>
         var weekly = await mcp.CallToolAsync("delete_planned_workout", new Dictionary<string, object?> { ["programId"] = "weekly" });
         Assert.Contains("not a planned workout", Text(weekly));
         Assert.False((await Pull(app))["programs:weekly"].Deleted);
+    }
+
+    // ---------------------------------------------- exercises and create_program
+
+    private static object Lift(string id, string name, string programId) =>
+        new { id, name, programId, trackingType = "sets-reps-weight" };
+
+    private static object Logged(string id, string programId, string date, string activityId, int weight, string? notes = null) => new
+    {
+        id, programId, date, status = "completed",
+        activities = new[] { new { activityId, trackingType = "sets-reps-weight", notes, sets = new[] {
+            new { id = "x", setNumber = 1, weight, reps = 8, isWarmup = false, timestamp = $"{date}T18:00:00Z" } } } },
+    };
+
+    [Fact]
+    public async Task History_FollowsTheExerciseAcrossProgramsNamesAndDeletedPrograms()
+    {
+        const string sub = "exercise-identity";
+        var app = App(sub);
+        await Push(app,
+            ("programs:list", new[] { "a", "b" }),
+            ("programs:a", new { id = "a", name = "Upper", type = "weightlifting", schedule = new { mode = "flexible" }, isActive = true, createdAt = "" }),
+            ("programs:b", new { id = "b", name = "Arms", type = "weightlifting", schedule = new { mode = "flexible" }, isActive = true, createdAt = "" }),
+            ("activities:a", new[] { Lift("activity_1", "Lateral raise", "a"), Lift("activity_9_0", "Row", "a"), Lift("activity_9_1", "Dips", "a") }),
+            ("activities:b", new[] { Lift("activity_2", "Lateral raises", "b") }),
+            // Merged in the app: activity_3 belonged to a program that is gone
+            ("exercises:activity_1", new { id = "activity_1", name = "Lateral raise", ids = new[] { "activity_1", "activity_3" }, cues = "Pause at the top" }),
+            ("sessions:2026-11-01:a", Logged("s1", "a", "2026-11-01", "activity_1", 15)),
+            ("sessions:2026-11-02:b", Logged("s2", "b", "2026-11-02", "activity_2", 20, "Shoulder fine")),
+            ("sessions:2026-11-03:gone", Logged("s3", "gone", "2026-11-03", "activity_3", 25)),
+            ("sessions:2026-11-04:a", Logged("s4", "a", "2026-11-04", "activity_9_0", 95)));
+        await using var mcp = await Mcp(sub);
+
+        var history = Json(await mcp.CallToolAsync("get_exercise_history", new Dictionary<string, object?> { ["exercise"] = "lateral raises" }));
+        var raise = Assert.Single(history.EnumerateArray());
+        Assert.Equal("Pause at the top", raise.GetProperty("cues").GetString());
+        Assert.Equal(["2026-11-03", "2026-11-02", "2026-11-01"],
+            raise.GetProperty("sessions").EnumerateArray().Select(x => x.GetProperty("date").GetString()));
+        Assert.Equal("Shoulder fine", raise.GetProperty("sessions")[1].GetProperty("notes").GetString());
+
+        // Imported exercises are not taken for each other
+        var dips = Json(await mcp.CallToolAsync("get_exercise_history", new Dictionary<string, object?> { ["exercise"] = "Dips" }));
+        Assert.Equal(0, dips[0].GetProperty("sessions").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task CreateProgram_MakesWorkoutsThatTakeTurns()
+    {
+        const string sub = "create-program";
+        var app = App(sub);
+        await Push(app,
+            ("programs:list", new[] { "a" }),
+            ("programs:a", new { id = "a", name = "Upper", type = "weightlifting", schedule = new { mode = "flexible" }, isActive = true, createdAt = "" }),
+            ("activities:a", new[] { Lift("activity_1", "Bench presses", "a") }));
+        await using var mcp = await Mcp(sub);
+
+        var created = Json(await mcp.CallToolAsync("create_program", new Dictionary<string, object?>
+        {
+            ["name"] = "Winter",
+            ["daysOfWeek"] = new[] { "Thursday", "Monday" },
+            ["workouts"] = new object[]
+            {
+                new { name = "Push", exercises = new object[] { new { name = "Bench Press", sets = 3, reps = 8, weight = 135, notes = "Elbows in" } } },
+                new { name = "Heavy", exercises = new object[] { new { name = "Bench Press", sets = 5, reps = 3 }, new { name = "Bike", durationMinutes = 10 } } },
+            },
+        })).GetProperty("program");
+        var id = created.GetProperty("id").GetString()!;
+        Assert.Equal("weekly on Monday, Thursday", created.GetProperty("schedule").GetString());
+
+        // In the shapes src/types/index.ts expects
+        var rows = await Pull(app);
+        Assert.Equal(["a", id], rows["programs:list"].Value.EnumerateArray().Select(e => e.GetString()));
+        var activities = rows[$"activities:{id}"].Value.EnumerateArray().ToList();
+        var ids = activities.Select(a => a.GetProperty("id").GetString()!).ToList();
+        Assert.Equal(3, ids.Distinct().Count());
+        Assert.All(ids.Take(2), x => Assert.StartsWith("activity_1_", x));
+        Assert.Equal(135, activities[0].GetProperty("startingWeight").GetDouble());
+        Assert.Equal(8, activities[0].GetProperty("target").GetProperty("reps").GetInt32());
+        Assert.Equal("Elbows in", activities[0].GetProperty("description").GetString());
+        Assert.False(activities[1].TryGetProperty("startingWeight", out _));
+        var workouts = rows[$"programs:{id}"].Value.GetProperty("workouts");
+        Assert.Equal([1, 2], workouts.EnumerateArray().Select(w => w.GetProperty("number").GetInt32()));
+        Assert.Equal(ids.Skip(1), workouts[1].GetProperty("activityIds").EnumerateArray().Select(x => x.GetString()!));
+
+        // After the first workout the second is next
+        var program = JsonSerializer.Deserialize<Dictionary<string, object>>(rows[$"programs:{id}"].Value.GetRawText())!;
+        program["lastWorkoutDay"] = 1;
+        await Push(app, ($"programs:{id}", program));
+        var listed = Json(await mcp.CallToolAsync("list_programs")).EnumerateArray().Last().GetProperty("workouts");
+        Assert.Equal([false, true], listed.EnumerateArray().Select(w => w.GetProperty("next").GetBoolean()));
+        Assert.Equal(["Bench Press", "Bike"], listed[1].GetProperty("exercises").EnumerateArray().Select(e => e.GetString()));
+
+        var both = await mcp.CallToolAsync("create_program", new Dictionary<string, object?>
+        {
+            ["name"] = "x", ["daysOfWeek"] = new[] { "Monday" }, ["everyDays"] = 2,
+            ["workouts"] = new object[] { new { name = "A", exercises = new object[] { new { name = "Squat" } } } },
+        });
+        Assert.Contains("not both", Text(both));
     }
 
     // ------------------------------------------------------------- end_workout

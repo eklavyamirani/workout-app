@@ -153,17 +153,14 @@ public sealed partial class WorkoutTools
     /// <summary>
     /// The program's activities for a plan. Exercise ids: the same base id as the exercise
     /// elsewhere (references carry over); with <paramref name="reuse"/>, an exercise already in
-    /// the plan keeps its id.
+    /// the plan keeps its id. A <paramref name="recurring"/> plan's weight is only a start, so
+    /// its text leaves out the numbers the app shows itself.
     /// </summary>
     private static (JsonArray Activities, List<ExerciseInfo> Infos) BuildActivities(
         WorkoutStore.Snapshot s, string programId, IReadOnlyList<PlannedExercise> exercises, string? notes,
-        JsonArray? reuse)
+        JsonArray? reuse, bool recurring = false)
     {
-        var known = s.Activities.Values.SelectMany(a => a.OfType<JsonObject>())
-            .Select(a => (Name: Str(a, "name") ?? "", Id: Str(a, "id") ?? ""))
-            .Where(a => a.Name.Length > 0 && a.Id.Length > 0)
-            .GroupBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => BaseId(g.First().Id), StringComparer.OrdinalIgnoreCase);
+        var known = new Exercises(s);
         var reusable = (reuse ?? new JsonArray()).OfType<JsonObject>()
             .Select(a => (Name: Str(a, "name") ?? "", Id: Str(a, "id") ?? ""))
             .Where(a => a.Id.Length > 0)
@@ -185,10 +182,10 @@ public sealed partial class WorkoutTools
             }
             else
             {
-                var baseId = known.TryGetValue(exerciseName, out var existing) ? existing : Slug(exerciseName);
+                var baseId = known.ByName(exerciseName)?.Ids.FirstOrDefault() ?? Slug(exerciseName);
                 id = $"{baseId}_{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + i}_{Suffix()}";
             }
-            var plan = PlanText(e, i == 0 ? notes : null);
+            var plan = recurring ? e.Notes?.Trim() is { Length: > 0 } text ? text : null : PlanText(e, i == 0 ? notes : null);
             var activity = new JsonObject
             {
                 ["id"] = id,
@@ -197,6 +194,13 @@ public sealed partial class WorkoutTools
                 ["trackingType"] = timed ? "duration" : "sets-reps-weight",
             };
             if (!timed && e.Weight is not null) activity["startingWeight"] = e.Weight;
+            if (!timed && (e.Sets ?? e.Reps) is not null)
+            {
+                var target = new JsonObject();
+                if (e.Sets is not null) target["sets"] = e.Sets;
+                if (e.Reps is not null) target["reps"] = e.Reps;
+                activity["target"] = target;
+            }
             if (e.DurationMinutes is not null) activity["targetDuration"] = e.DurationMinutes;
             if (plan is not null) activity["description"] = plan;
             activities.Add(activity);

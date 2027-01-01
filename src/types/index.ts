@@ -410,6 +410,23 @@ export interface Exercise {
   cues?: string;  // shown whenever the exercise is done
 }
 
+// Something worth keeping from reading about training. Not tied to a program or a date.
+export interface ResearchNote {
+  id: string;
+  title: string;
+  body: string;        // Markdown
+  createdAt: string;   // ISO timestamp
+  updatedAt: string;   // ISO timestamp, of the note or its newest reflection
+  reflections: Reflection[]; // oldest first
+}
+
+// What the user thought about a note when reading it again
+export interface Reflection {
+  id: string;
+  text: string;
+  createdAt: string;   // ISO timestamp
+}
+
 // Program Export/Import
 export interface ProgramExport {
   version: 1;

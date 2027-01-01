@@ -56,6 +56,9 @@ BEGIN
     SET value = value - 'cues'
     WHERE user_id = uid AND key LIKE 'exercises:%' AND jsonb_typeof(value) = 'object';
 
+    -- notes:{id} -> ResearchNote: nothing but free text
+    DELETE FROM user_data WHERE user_id = uid AND key LIKE 'notes:%';
+
     -- references:{exerciseId} -> ExerciseReference
     UPDATE user_data
     SET value = (value - 'note') || '{"youtubeLinks": []}'::jsonb

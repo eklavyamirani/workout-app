@@ -127,6 +127,11 @@ public class SeedTests : IClassFixture<AppFactory>
                 },
                 new SyncChange
                 {
+                    Key = "notes:n1", UpdatedAt = now,
+                    Value = JsonSerializer.SerializeToElement(new { id = "n1", title = "private title", body = "private research" })
+                },
+                new SyncChange
+                {
                     Key = "references:a1", UpdatedAt = now,
                     Value = JsonSerializer.SerializeToElement(new
                     {

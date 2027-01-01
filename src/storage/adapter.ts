@@ -1,4 +1,4 @@
-import type { Program, Activity, Session, Exercise, ExerciseReference } from '../types';
+import type { Program, Activity, Session, Exercise, ExerciseReference, ResearchNote } from '../types';
 import { localGet, localSet, localDelete, localList, localClear } from './local';
 import { isAuthenticated } from './auth';
 import { markDirty, scheduleSyncPush } from './sync';
@@ -9,6 +9,7 @@ import { markDirty, scheduleSyncPush } from './sync';
 // - activities:{programId} -> Activity[]
 // - sessions:{date}:{programId} -> Session
 // - exercises:{id} -> Exercise
+// - notes:{id} -> ResearchNote
 
 export const storage = {
   async get<T = unknown>(key: string): Promise<T | null> {
@@ -127,6 +128,29 @@ export const exerciseStorage = {
 
   async delete(id: string): Promise<boolean> {
     return storage.delete(`exercises:${id}`);
+  },
+};
+
+export const noteStorage = {
+  async getAll(): Promise<ResearchNote[]> {
+    const notes: ResearchNote[] = [];
+    for (const key of await storage.list('notes:')) {
+      const note = await storage.get<ResearchNote>(key);
+      if (note) notes.push(note);
+    }
+    return notes;
+  },
+
+  async get(id: string): Promise<ResearchNote | null> {
+    return storage.get<ResearchNote>(`notes:${id}`);
+  },
+
+  async save(note: ResearchNote): Promise<boolean> {
+    return storage.set(`notes:${note.id}`, note);
+  },
+
+  async delete(id: string): Promise<boolean> {
+    return storage.delete(`notes:${id}`);
   },
 };
 

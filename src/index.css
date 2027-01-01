@@ -1,3 +1,25 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Research notes: Tailwind's reset removes the look of headings, lists and links */
+@layer components {
+  .markdown > * + * { @apply mt-3; }
+  .markdown h1 { @apply text-xl font-bold text-gray-900 mt-6; }
+  .markdown h2 { @apply text-lg font-bold text-gray-900 mt-6; }
+  .markdown h3, .markdown h4, .markdown h5, .markdown h6 { @apply font-semibold text-gray-900 mt-4; }
+  .markdown > :first-child { @apply mt-0; }
+  .markdown ul { @apply list-disc pl-6 space-y-1; }
+  .markdown ol { @apply list-decimal pl-6 space-y-1; }
+  .markdown li > ul, .markdown li > ol, .markdown li > p + p { @apply mt-1; }
+  .markdown .contains-task-list { @apply list-none pl-1; }
+  .markdown a { @apply text-blue-600 underline; }
+  .markdown blockquote { @apply border-l-4 border-gray-200 pl-3 text-gray-600; }
+  .markdown code { @apply rounded bg-gray-100 px-1 text-sm; }
+  .markdown pre { @apply overflow-x-auto rounded-lg bg-gray-100 p-3; }
+  .markdown pre code { @apply p-0; }
+  .markdown hr { @apply border-gray-200; }
+  .markdown table { @apply text-sm; }
+  .markdown th, .markdown td { @apply border border-gray-200 px-2 py-1 text-left align-top; }
+  .markdown th { @apply bg-gray-50 font-semibold; }
+}

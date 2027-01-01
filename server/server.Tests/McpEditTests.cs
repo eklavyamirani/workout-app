@@ -104,7 +104,8 @@ public class McpEditTests : IClassFixture<McpAppFactory>
         var tools = (await mcp.ListToolsAsync()).Select(t => t.Name).ToHashSet();
         Assert.Equal(new HashSet<string> { "list_programs", "get_recent_workouts", "get_exercise_history", "plan_workout",
             "create_program", "update_program",
-            "merge_exercises", "update_planned_workout", "delete_planned_workout", "end_workout" }, tools);
+            "merge_exercises", "update_planned_workout", "delete_planned_workout", "end_workout",
+            "list_notes", "get_note", "add_note" }, tools);
     }
 
     [Fact]

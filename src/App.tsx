@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Dumbbell, Plus, Calendar, LogOut, LogIn } from 'lucide-react';
+import React, { Suspense, lazy, useState, useEffect } from 'react';
+import { Dumbbell, Plus, Calendar, NotebookText, LogOut, LogIn } from 'lucide-react';
 import { storage, programStorage, activityStorage, sessionStorage, exerciseStorage } from './storage/adapter';
 import { isAuthenticated, isAnonymous, getEmailFromToken } from './storage/auth';
 import { logout, isOidcConfigured, login } from './storage/oidc';
@@ -21,7 +21,10 @@ import { exerciseBaseId } from './utils/exerciseCatalog';
 import type { History } from './utils/exerciseHistory';
 import { withLoggedActivities, endSession, hasResult, lastNextNote } from './utils/session';
 
-type ViewType = 'loading' | 'home' | 'programs' | 'create-program' | 'edit-program' | 'gzclp-setup' | 'ballet-setup' | 'session';
+// Loaded when opened: only notes need the Markdown renderer
+const Notes = lazy(() => import('./components/Notes'));
+
+type ViewType = 'loading' | 'home' | 'programs' | 'notes' | 'create-program' | 'edit-program' | 'gzclp-setup' | 'ballet-setup' | 'session';
 
 export default function App() {
   const [view, setView] = useState<ViewType>('loading');
@@ -441,28 +444,37 @@ export default function App() {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Dumbbell className="w-6 h-6 text-blue-500" />
-              <h1 className="text-xl font-bold text-gray-900">Workout Tracker</h1>
+              <h1 className="sr-only sm:not-sr-only sm:text-xl sm:font-bold sm:text-gray-900">Workout Tracker</h1>
             </div>
 
-            <div className="flex items-center gap-3">
-              <nav className="flex gap-2">
+            <div className="flex items-center gap-1 sm:gap-3">
+              <nav className="flex gap-1 sm:gap-2">
                 <button
                   onClick={() => setView('home')}
-                  className={`flex items-center gap-1 px-3 py-2 rounded-lg transition-colors ${
+                  className={`flex items-center gap-1 px-2 sm:px-3 py-2 rounded-lg transition-colors ${
                     view === 'home' ? 'bg-blue-100 text-blue-700' : 'text-gray-600 hover:bg-gray-100'
                   }`}
                 >
-                  <Calendar className="w-4 h-4" />
+                  <Calendar className="hidden sm:block w-4 h-4" />
                   <span>Calendar</span>
                 </button>
                 <button
                   onClick={() => setView('programs')}
-                  className={`flex items-center gap-1 px-3 py-2 rounded-lg transition-colors ${
+                  className={`flex items-center gap-1 px-2 sm:px-3 py-2 rounded-lg transition-colors ${
                     view === 'programs' ? 'bg-blue-100 text-blue-700' : 'text-gray-600 hover:bg-gray-100'
                   }`}
                 >
-                  <Plus className="w-4 h-4" />
+                  <Plus className="hidden sm:block w-4 h-4" />
                   <span>Programs</span>
+                </button>
+                <button
+                  onClick={() => setView('notes')}
+                  className={`flex items-center gap-1 px-2 sm:px-3 py-2 rounded-lg transition-colors ${
+                    view === 'notes' ? 'bg-blue-100 text-blue-700' : 'text-gray-600 hover:bg-gray-100'
+                  }`}
+                >
+                  <NotebookText className="hidden sm:block w-4 h-4" />
+                  <span>Notes</span>
                 </button>
               </nav>
 
@@ -535,6 +547,12 @@ export default function App() {
             onImportProgram={handleImportProgram}
             onUpdateProgram={handleUpdateProgram}
           />
+        )}
+
+        {view === 'notes' && (
+          <Suspense fallback={<p className="p-8 text-center text-gray-500">Loading…</p>}>
+            <Notes />
+          </Suspense>
         )}
       </div>
       {exercisePage}

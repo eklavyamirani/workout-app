@@ -69,7 +69,13 @@ INSERT INTO user_data (user_id, key, value, client_updated_at) VALUES
 
 ('00000000-0000-4000-8000-00000000f001', 'references:squat',
  '{"exerciseId":"squat","youtubeLinks":[],"note":"Fixture cue: brace before descent.","updatedAt":"2026-10-02T09:00:00.000Z"}',
- '2026-10-02T09:00:00Z')
+ '2026-10-02T09:00:00Z'),
+
+('00000000-0000-4000-8000-00000000f001', 'notes:fixture-note',
+ '{"id":"fixture-note","title":"When a T1 lift stalls","createdAt":"2026-10-10T08:00:00.000Z","updatedAt":"2026-10-20T08:00:00.000Z",
+   "body":"## What to change\n\n- Drop to **6×2**, then 10×1, at the same weight\n- After 10×1 fails, retest and restart at 85%\n\nSource: [fixture link](https://example.com/gzclp)",
+   "reflections":[{"id":"fixture-reflection","text":"Fixture reflection: 6×2 was enough for squat.","createdAt":"2026-10-20T08:00:00.000Z"}]}',
+ '2026-10-20T08:00:00Z')
 ON CONFLICT (user_id, key) DO NOTHING;
 
 -- === ballet-dancer ===

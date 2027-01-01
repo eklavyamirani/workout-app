@@ -154,7 +154,9 @@ if (mcp is not null)
                 + "update_program changes such a program in place (do that rather than create a new version of it); "
                 + "merge_exercises joins two names of one exercise (confirm with the user first, there is no undo); "
                 + "update_planned_workout and delete_planned_workout change or remove one not started yet. "
-                + "end_workout ends a workout left in progress or corrects the times of one closed late.";
+                + "end_workout ends a workout left in progress or corrects the times of one closed late. "
+                + "The user keeps research notes on training: look through list_notes and read what applies with get_note "
+                + "before planning or researching, so they don't have to repeat it; add_note saves a new one when they ask.";
         })
         .WithHttpTransport(options => options.Stateless = true)
         .WithTools<WorkoutTools>();

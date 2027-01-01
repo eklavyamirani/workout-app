@@ -41,6 +41,7 @@ sequentially, never renumber.
 | [0033](0033-mcp-exercises-and-programs.md) | 2026-12-28 | MCP: exercises matched by the app's rules, programs with several workouts, targets, `create_program` | accepted (step 4 of 0030) |
 | [0034](0034-mcp-merge-exercises.md) | 2026-12-28 | MCP: `merge_exercises` joins two names of one exercise; no semantic search | accepted |
 | [0035](0035-ci-fails-when-tests-fail.md) | 2026-12-28 | CI fails when a test fails (`shell: bash`), on a pinned Ubuntu that Playwright supports; unit tests run in CI | agent-decided |
+| [0036](0036-research-notes.md) | 2027-01-01 | Research notes: a Notes tab with Markdown notes, search and dated reflections; MCP `list_notes`, `get_note`, `add_note` | agent-decided |
 | [0037](0037-mcp-update-program.md) | 2027-01-01 | MCP: `update_program` changes a program in place (targets, notes, swap, add, remove, name) as a patch by exercise id; history, weights and rotation stay | agent-decided |
 
 ## Status (2026-10-24)

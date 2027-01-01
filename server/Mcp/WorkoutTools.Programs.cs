@@ -14,7 +14,7 @@ public sealed partial class WorkoutTools
     public sealed record CreateProgramResult(ProgramInfo Program, string HowToStart);
 
     [McpServerTool(Name = "create_program", Destructive = false, Idempotent = false, OpenWorld = false),
-     Description("Creates a recurring program of one or more workouts that take turns in the given order (e.g. Upper, Legs; or a 4-day split). For a single workout on one date use plan_workout. Schedule: daysOfWeek, or everyDays, or neither (the user starts the next workout when they like). Weight is a starting weight: once the exercise is logged in that rep range the app suggests the last weight. Leave it out to start from the user's history. Use the user's own exercise names (list_programs) so weights and notes carry over. The user can edit the program in the app.")]
+     Description("Creates a recurring program of one or more workouts that take turns in the given order (e.g. Upper, Legs; or a 4-day split). For a single workout on one date use plan_workout. Schedule: daysOfWeek, or everyDays, or neither (the user starts the next workout when they like). Weight is a starting weight: once the exercise is logged in that rep range the app suggests the last weight. Leave it out to start from the user's history. Use the user's own exercise names (list_programs) so weights and notes carry over. To change an existing program use update_program, not a new copy.")]
     public Task<CreateProgramResult> CreateProgram(
         [Description("Program name, e.g. \"Winter strength\"")] string name,
         [Description("The workouts, in the order they take turns")] IReadOnlyList<PlannedWorkout> workouts,

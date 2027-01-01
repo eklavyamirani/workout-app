@@ -151,6 +151,7 @@ if (mcp is not null)
                 + "Read with list_programs, get_recent_workouts and get_exercise_history; "
                 + "plan_workout adds a workout to the app's calendar for the user to start; "
                 + "create_program makes a recurring program of one or more workouts that take turns; "
+                + "update_program changes such a program in place (do that rather than create a new version of it); "
                 + "merge_exercises joins two names of one exercise (confirm with the user first, there is no undo); "
                 + "update_planned_workout and delete_planned_workout change or remove one not started yet. "
                 + "end_workout ends a workout left in progress or corrects the times of one closed late.";

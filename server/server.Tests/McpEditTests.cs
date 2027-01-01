@@ -103,7 +103,7 @@ public class McpEditTests : IClassFixture<McpAppFactory>
         await using var mcp = await Mcp("lists-tools");
         var tools = (await mcp.ListToolsAsync()).Select(t => t.Name).ToHashSet();
         Assert.Equal(new HashSet<string> { "list_programs", "get_recent_workouts", "get_exercise_history", "plan_workout",
-            "create_program",
+            "create_program", "update_program",
             "merge_exercises", "update_planned_workout", "delete_planned_workout", "end_workout" }, tools);
     }
 
@@ -359,6 +359,185 @@ public class McpEditTests : IClassFixture<McpAppFactory>
             ["workouts"] = new object[] { new { name = "A", exercises = new object[] { new { name = "Squat" } } } },
         });
         Assert.Contains("not both", Text(both));
+    }
+
+    // ---------------------------------------------------------- update_program
+
+    /// <summary>Two workouts that take turns; "Day 1" was done on 2026-12-31, so "Day 2" is next.</summary>
+    private static Task PushRolling(HttpClient app, string type = "weightlifting") => Push(app,
+        ("programs:list", new[] { "r", "other" }),
+        ("programs:r", new { id = "r", name = "Rolling", type, schedule = new { mode = "flexible" }, isActive = true,
+            createdAt = "2026-12-30T00:00:00Z", lastWorkoutDay = 1, workouts = new[] {
+                new { number = 1, name = "Day 1", activityIds = new[] { "squat_1_aaaaaa", "knee_raise_1_aaaaaa" } },
+                new { number = 2, name = "Day 2", activityIds = new[] { "sldl_1_bbbbbb", "knee_raise_1_bbbbbb" } } } }),
+        ("programs:other", new { id = "other", name = "Core", type = "weightlifting", schedule = new { mode = "flexible" }, isActive = true, createdAt = "" }),
+        ("activities:r", new object[] {
+            new { id = "squat_1_aaaaaa", name = "Squats", programId = "r", trackingType = "sets-reps-weight", startingWeight = 185, tier = "T1", muscleGroups = new[] { "Quads" } },
+            new { id = "knee_raise_1_aaaaaa", name = "Banded knee raise", programId = "r", trackingType = "sets-reps-weight", startingWeight = 0, target = new { sets = 2, reps = 8 }, description = "Band on both feet" },
+            new { id = "sldl_1_bbbbbb", name = "Stiff-legged deadlift", programId = "r", trackingType = "sets-reps-weight", startingWeight = 115, target = new { sets = 3, reps = 10 }, description = "Rest 2 min" },
+            new { id = "knee_raise_1_bbbbbb", name = "Banded knee raise", programId = "r", trackingType = "sets-reps-weight", startingWeight = 0, target = new { sets = 2, reps = 8 }, description = "Band on both feet" } }),
+        ("activities:other", new[] { Lift("activity_7", "Straight leg holds", "other") }),
+        ("sessions:2026-12-31:r", new { id = "s", programId = "r", date = "2026-12-31", status = "completed", workoutDay = 1,
+            startTime = "2026-12-31T18:00:00Z", activities = new[] {
+                LogOf("squat_1_aaaaaa", 185, 3), LogOf("knee_raise_1_aaaaaa", 0, 12) } }));
+
+    private static object LogOf(string activityId, int weight, int reps) => new
+    {
+        activityId, trackingType = "sets-reps-weight", completed = true, sets = new[] {
+            new { id = "x", setNumber = 1, weight, reps, isWarmup = false, timestamp = "2026-12-31T18:10:00Z" } },
+    };
+
+    private static async Task<CallToolResult> UpdateProgram(McpClient mcp, object? changes = null, object? add = null, string? name = null, string programId = "r")
+    {
+        var args = new Dictionary<string, object?> { ["programId"] = programId };
+        if (changes is not null) args["changes"] = changes;
+        if (add is not null) args["add"] = add;
+        if (name is not null) args["name"] = name;
+        return await mcp.CallToolAsync("update_program", args);
+    }
+
+    [Fact]
+    public async Task UpdateProgram_SwapsAndEditsInPlace_KeepingHistoryWeightsAndRotation()
+    {
+        const string sub = "update-program";
+        var app = App(sub);
+        await PushRolling(app);
+        await using var mcp = await Mcp(sub);
+
+        var hold = new { replaceWith = "Straight-leg hold", sets = 5, reps = 1, weight = 0, notes = "5-10 sec each" };
+        var result = Json(await UpdateProgram(mcp, new object[]
+        {
+            new { exerciseId = "knee_raise_1_aaaaaa", hold.replaceWith, hold.sets, hold.reps, hold.weight, hold.notes },
+            new { exerciseId = "knee_raise_1_bbbbbb", hold.replaceWith, hold.sets, hold.reps, hold.weight, hold.notes },
+            new { exerciseId = "sldl_1_bbbbbb", notes = "Lower for 3-4 sec. Rest 2 min" },
+        }));
+        Assert.Equal(3, result.GetProperty("changed").GetArrayLength());
+        Assert.Equal(5, result.GetProperty("changed")[0].GetProperty("targetSets").GetInt32());
+        Assert.Equal([false, true], result.GetProperty("workouts").EnumerateArray().Select(w => w.GetProperty("next").GetBoolean()));
+
+        var rows = await Pull(app);
+        var program = rows["programs:r"].Value;
+        Assert.Equal(1, program.GetProperty("lastWorkoutDay").GetInt32());
+        var ids = program.GetProperty("workouts").EnumerateArray()
+            .Select(w => w.GetProperty("activityIds").EnumerateArray().Select(x => x.GetString()!).ToList()).ToList();
+        Assert.Equal("squat_1_aaaaaa", ids[0][0]);
+        Assert.Equal("sldl_1_bbbbbb", ids[1][0]);
+        Assert.NotEqual(ids[0][1], ids[1][1]);
+        Assert.All(ids, w => Assert.StartsWith("activity_7_", w[1]));  // the user's own exercise, other spelling
+
+        var activities = rows["activities:r"].Value.EnumerateArray().ToDictionary(a => a.GetProperty("id").GetString()!);
+        Assert.Equal(185, activities["squat_1_aaaaaa"].GetProperty("startingWeight").GetDouble());
+        Assert.Equal("Quads", activities["squat_1_aaaaaa"].GetProperty("muscleGroups")[0].GetString());
+        var deadlift = activities["sldl_1_bbbbbb"];
+        Assert.Equal("Lower for 3-4 sec. Rest 2 min", deadlift.GetProperty("description").GetString());
+        Assert.Equal(115, deadlift.GetProperty("startingWeight").GetDouble());
+        Assert.Equal(10, deadlift.GetProperty("target").GetProperty("reps").GetInt32());
+        // The logged one stays outside the plan for the past workout; the other one is gone
+        Assert.True(activities["knee_raise_1_aaaaaa"].GetProperty("adhoc").GetBoolean());
+        Assert.False(activities.ContainsKey("knee_raise_1_bbbbbb"));
+        Assert.Equal(1, rows["sessions:2026-12-31:r"].Version);
+        var past = Json(await mcp.CallToolAsync("get_recent_workouts", new Dictionary<string, object?> { ["programId"] = "r", ["days"] = 3650 }));
+        Assert.Equal(["Squats", "Banded knee raise"],
+            past[0].GetProperty("exercises").EnumerateArray().Select(e => e.GetProperty("exercise").GetString()));
+
+        // e2e/mcp-program.spec.ts opens exactly this in the app
+        var text = new JsonObject
+        {
+            ["programs:r"] = JsonNode.Parse(program.GetRawText()),
+            ["activities:r"] = JsonNode.Parse(rows["activities:r"].Value.GetRawText()),
+            ["sessions:2026-12-31:r"] = JsonNode.Parse(rows["sessions:2026-12-31:r"].Value.GetRawText()),
+        }.ToJsonString().Replace(ids[0][1], "activity_7_1_mcp0").Replace(ids[1][1], "activity_7_1_mcp1");
+        var fixture = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "mcp-program-edited.json"));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(fixture), JsonNode.Parse(text)),
+            $"update_program writes something else now; update Fixtures/mcp-program-edited.json:\n{text}");
+    }
+
+    [Fact]
+    public async Task UpdateProgram_TargetsOnly_LeaveTheProgramRowAlone()
+    {
+        const string sub = "update-program-targets";
+        var app = App(sub);
+        await PushRolling(app);
+        await using var mcp = await Mcp(sub);
+
+        Json(await UpdateProgram(mcp, new object[]
+        {
+            new { exerciseId = "squat_1_aaaaaa", sets = 6 },  // reps stay the tier's
+            new { exerciseId = "sldl_1_bbbbbb", reps = 8, notes = "" },
+        }));
+        var rows = await Pull(app);
+        Assert.Equal(1, rows["programs:r"].Version);
+        var activities = rows["activities:r"].Value;
+        Assert.Equal("""{"reps":3,"sets":6}""", Compact(activities[0].GetProperty("target")));
+        Assert.Equal("""{"reps":8,"sets":3}""", Compact(activities[2].GetProperty("target")));
+        Assert.False(activities[2].TryGetProperty("description", out _));
+
+        static string Compact(JsonElement e) => JsonSerializer.Serialize(
+            new SortedDictionary<string, int>(e.Deserialize<Dictionary<string, int>>()!));
+    }
+
+    [Fact]
+    public async Task UpdateProgram_AddsRemovesAndRenames()
+    {
+        const string sub = "update-program-add";
+        var app = App(sub);
+        await PushRolling(app);
+        await using var mcp = await Mcp(sub);
+
+        var result = Json(await UpdateProgram(mcp,
+            new object[] { new { exerciseId = "knee_raise_1_aaaaaa", remove = true } },
+            new object[] { new { workout = "day 2", afterExerciseId = "sldl_1_bbbbbb", exercise = new { name = "Pull ups", sets = 4, reps = 4 } } },
+            "Rolling, lighter"));
+        Assert.Equal("Rolling, lighter", result.GetProperty("name").GetString());
+        Assert.Equal(["Banded knee raise"], result.GetProperty("removed").EnumerateArray().Select(x => x.GetString()));
+        Assert.Equal(["Squats"], Names(0));
+        Assert.Equal(["Stiff-legged deadlift", "Pull ups", "Banded knee raise"], Names(1));
+        Assert.Equal(["r", "other"], (await Pull(app))["programs:list"].Value.EnumerateArray().Select(x => x.GetString()));
+
+        IEnumerable<string?> Names(int i) =>
+            result.GetProperty("workouts")[i].GetProperty("exercises").EnumerateArray().Select(x => x.GetString());
+    }
+
+    [Fact]
+    public async Task UpdateProgram_Refusals_SaveNothing()
+    {
+        const string sub = "update-program-refuse";
+        var app = App(sub);
+        await PushRolling(app);
+        await using var mcp = await Mcp(sub);
+        async Task Refused(string because, object? changes = null, object? add = null, string programId = "r")
+        {
+            var result = await UpdateProgram(mcp, changes, add, programId: programId);
+            Assert.True(result.IsError);
+            Assert.Contains(because, Text(result));
+        }
+
+        await Refused("nothing to change");
+        await Refused("no program", new[] { new { exerciseId = "x", sets = 3 } }, programId: "nope");
+        // The first change is fine, the second is not: neither is saved
+        await Refused("no exercise 'x'", new[] { new { exerciseId = "squat_1_aaaaaa", sets = 3 }, new { exerciseId = "x", sets = 3 } });
+        await Refused("once in changes", new[] { new { exerciseId = "squat_1_aaaaaa", sets = 3 }, new { exerciseId = "squat_1_aaaaaa", sets = 4 } });
+        await Refused("already there", new[] { new { exerciseId = "squat_1_aaaaaa", replaceWith = "squat" } });
+        await Refused("without other changes", new[] { new { exerciseId = "squat_1_aaaaaa", remove = true, sets = 3 } });
+        await Refused("must keep", new[] { new { exerciseId = "squat_1_aaaaaa", remove = true }, new { exerciseId = "knee_raise_1_aaaaaa", remove = true } });
+        await Refused("which workout", add: new[] { new { exercise = new { name = "Row" } } });
+        await Refused("not in workout", add: new[] { new { workout = "Day 2", afterExerciseId = "squat_1_aaaaaa", exercise = new { name = "Row" } } });
+        var planned = await Plan(mcp, Tomorrow);
+        await Refused("update_planned_workout", new[] { new { exerciseId = "x", sets = 3 } }, programId: planned);
+
+        var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
+        await Push(app, ($"sessions:{today}:r", Session("r", today, "in-progress", DateTime.UtcNow.AddMinutes(-20), DateTime.UtcNow.AddMinutes(-3))));
+        await Refused("open in the app", new[] { new { exerciseId = "squat_1_aaaaaa", sets = 3 } });
+
+        var rows = await Pull(app);
+        Assert.Equal(1, rows["programs:r"].Version);
+        Assert.Equal(1, rows["activities:r"].Version);
+
+        const string old = "update-program-gzclp";
+        await PushRolling(App(old), type: "gzclp");
+        await using var oldMcp = await Mcp(old);
+        Assert.Contains("old GZCLP", Text(await UpdateProgram(oldMcp, new[] { new { exerciseId = "squat_1_aaaaaa", remove = true } })));
+        Json(await UpdateProgram(oldMcp, new[] { new { exerciseId = "squat_1_aaaaaa", notes = "Brace" } }));
     }
 
     // ------------------------------------------------------------- end_workout

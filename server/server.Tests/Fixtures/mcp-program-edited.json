@@ -1,0 +1,133 @@
+{
+  "programs:r": {
+    "id": "r",
+    "name": "Rolling",
+    "type": "weightlifting",
+    "isActive": true,
+    "schedule": {
+      "mode": "flexible"
+    },
+    "workouts": [
+      {
+        "name": "Day 1",
+        "number": 1,
+        "activityIds": [
+          "squat_1_aaaaaa",
+          "activity_7_1_mcp0"
+        ]
+      },
+      {
+        "name": "Day 2",
+        "number": 2,
+        "activityIds": [
+          "sldl_1_bbbbbb",
+          "activity_7_1_mcp1"
+        ]
+      }
+    ],
+    "createdAt": "2026-12-30T00:00:00Z",
+    "lastWorkoutDay": 1
+  },
+  "activities:r": [
+    {
+      "id": "squat_1_aaaaaa",
+      "name": "Squats",
+      "tier": "T1",
+      "programId": "r",
+      "muscleGroups": [
+        "Quads"
+      ],
+      "trackingType": "sets-reps-weight",
+      "startingWeight": 185
+    },
+    {
+      "id": "activity_7_1_mcp0",
+      "name": "Straight-leg hold",
+      "target": {
+        "reps": 1,
+        "sets": 5
+      },
+      "programId": "r",
+      "description": "5-10 sec each",
+      "trackingType": "sets-reps-weight",
+      "startingWeight": 0
+    },
+    {
+      "id": "sldl_1_bbbbbb",
+      "name": "Stiff-legged deadlift",
+      "target": {
+        "reps": 10,
+        "sets": 3
+      },
+      "programId": "r",
+      "description": "Lower for 3-4 sec. Rest 2 min",
+      "trackingType": "sets-reps-weight",
+      "startingWeight": 115
+    },
+    {
+      "id": "activity_7_1_mcp1",
+      "name": "Straight-leg hold",
+      "target": {
+        "reps": 1,
+        "sets": 5
+      },
+      "programId": "r",
+      "description": "5-10 sec each",
+      "trackingType": "sets-reps-weight",
+      "startingWeight": 0
+    },
+    {
+      "id": "knee_raise_1_aaaaaa",
+      "name": "Banded knee raise",
+      "adhoc": true,
+      "target": {
+        "reps": 8,
+        "sets": 2
+      },
+      "programId": "r",
+      "description": "Band on both feet",
+      "trackingType": "sets-reps-weight",
+      "startingWeight": 0
+    }
+  ],
+  "sessions:2026-12-31:r": {
+    "id": "s",
+    "date": "2026-12-31",
+    "status": "completed",
+    "programId": "r",
+    "startTime": "2026-12-31T18:00:00Z",
+    "activities": [
+      {
+        "sets": [
+          {
+            "id": "x",
+            "reps": 3,
+            "weight": 185,
+            "isWarmup": false,
+            "setNumber": 1,
+            "timestamp": "2026-12-31T18:10:00Z"
+          }
+        ],
+        "completed": true,
+        "activityId": "squat_1_aaaaaa",
+        "trackingType": "sets-reps-weight"
+      },
+      {
+        "sets": [
+          {
+            "id": "x",
+            "reps": 12,
+            "weight": 0,
+            "isWarmup": false,
+            "setNumber": 1,
+            "timestamp": "2026-12-31T18:10:00Z"
+          }
+        ],
+        "completed": true,
+        "activityId": "knee_raise_1_aaaaaa",
+        "trackingType": "sets-reps-weight"
+      }
+    ],
+    "workoutDay": 1
+  }
+}
